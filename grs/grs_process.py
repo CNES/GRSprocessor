@@ -283,6 +283,8 @@ class Process:
         self.flags_tokeep = [3]
         self.flags_tomask = [0, 10, 11, 12, 13, 14, 21, 22, 23]
         self.min_water_area = config['settings'].get('min_water_area', 0.)
+        # gaseous transmittance of the scattered light (see Kernel.set_gas_transmittance)
+        self.gas_coupling = config['settings'].get('gas_coupling', 'path_length')
         self.successful = False
         # True when execute stopped because the image has (almost) no water (see min_water_area)
         self.no_water = False
@@ -313,6 +315,7 @@ class Process:
                 snap_compliant=False,
                 provide_kernel=False,
                 min_water_area=None,
+                gas_coupling=None,
                 storage_options=None
                 ):
 
@@ -373,6 +376,10 @@ class Process:
             the configuration (1 km²); 0: stop only without any water pixel. Not used with `allpixels`.
             The processing stops in the same way (``self.no_water``, None returned, marker file) when no
             clear-sky water pixel is left after the cloud masking (water entirely under clouds).
+        :param gas_coupling: water-vapour transmittance of the scattered light, ``'path_length'`` (photon path-length
+            model of ``radcalnet_oc`` in the absorption windows of 684-990 nm, see `grs.gas_coupling`) or ``'6s'``
+            (fixed 6S factors, GRSprocessor <= 3.1.1); None: ``settings: gas_coupling`` of the configuration
+            (default ``'path_length'``)
         :return: the kernel (None if the image has no water or no clear-sky water pixel)
 
         Examples
@@ -750,7 +757,7 @@ class Process:
         ######################################
         logging.info('lut interpolation')
         kernel.lut_preparation(aerosol_combination=aerosol_combination)
-        kernel.set_gas_transmittance()
+        kernel.set_gas_transmittance(gas_coupling=self.gas_coupling if gas_coupling is None else gas_coupling)
 
         ######################################
         # surface rugosity (wind) estimation
@@ -926,6 +933,7 @@ class Process:
         l2_prod['central_wavelength'] = ('wl', prod.raster.wl_true.values)
         l2_prod = l2_prod.set_coords('central_wavelength')
         prod.raster.attrs['opac_model'] = opac_model
+        prod.raster.attrs['gas_coupling'] = kernel.gas_coupling
         # pixel size (meter) of the coarse raster of the aerosol retrieval
         prod.raster.attrs['aot_resolution'] = kernel.coarse_resolution
 

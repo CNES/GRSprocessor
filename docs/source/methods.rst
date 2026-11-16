@@ -24,8 +24,8 @@ Notation
      - aerosol and Rayleigh optical thicknesses
    * - :math:`P,\ P_0`
      - CAMS surface pressure and reference pressure (:math:`P_0` = 101320 Pa)
-   * - :math:`T_g,\ T_g^{diff}`
-     - gaseous transmittance of the direct and of the diffuse light
+   * - :math:`T_g,\ T_g^{diff},\ T_g^{w}`
+     - gaseous transmittance of the direct light, of the diffuse light and of the water-leaving signal
    * - :math:`U`
      - wind speed (m s\ :sup:`-1`)
    * - :math:`\varepsilon(\lambda)`
@@ -105,7 +105,24 @@ into account in the radiative transfer equations below through
    T_g(\lambda) = T_{H_2O}(\lambda; C_{H_2O})\, T_{CH_4}(\lambda; C_{CH_4}), \qquad
    T_g^{diff}(\lambda) = T_{H_2O}(\lambda; 0.5\, C_{H_2O})\, T_{CH_4}(\lambda; 0.65\, C_{CH_4})
 
-where the factors 0.5 and 0.65 account for the part of the diffuse light path that is above the gases.
+where the factors 0.5 and 0.65 account for the part of the diffuse light path that is above the gases (6S approach,
+``settings: gas_coupling: '6s'``, GRSprocessor <= 3.1.1).
+
+By default (``gas_coupling: 'path_length'``), the water vapour of :math:`T_g^{diff}` and of the transmittance of the
+water-leaving signal :math:`T_g^{w}` is computed, inside the absorption windows of 684-990 nm (O\ :sub:`2`-B, H\ :sub:`2`\ O
+720, O\ :sub:`2`-A, H\ :sub:`2`\ O 820, 900 and 940 nm), with the photon path-length model of ``radcalnet_oc``
+(:py:mod:`grs.gas_coupling`), channel by channel before the convolution with the spectral responses:
+
+.. math::
+
+   T = \left(1 + s^2\, \eta\, M \tau_{H_2O}\right)^{-1/s^2}
+
+where :math:`\eta` (ratio of the mean absorber path to the geometric one) and :math:`s^2` (relative variance of the
+paths), fitted on SOS-ABS coupled simulations for the path reflectance and the water-leaving term, depend linearly on
+:math:`M - 2`, :math:`\tau_{ref} - 0.1` (mean CAMS AOT of the scene) and :math:`\ln(C_{H_2O} / 2\,\mathrm{g\,cm^{-2}})`.
+Outside the windows the factors above are kept (0.5 for the diffuse light, 1 for the water-leaving signal); the
+sunglint, a direct beam, keeps :math:`T_g`. Only B5 to B8 of Sentinel-2 change (B8: up to a few
+:math:`10^{-4}` sr\ :sup:`-1` on :math:`R_{rs}(842)`); without the coupling :math:`T_g^{w} = T_g`.
 
 Atmospheric diffuse light
 -------------------------
@@ -135,7 +152,7 @@ With the two-way air mass :math:`M = 1/\cos\theta_s + 1/\cos\theta_v`:
 
 .. math::
 
-   T_{tot}(\lambda) = T_{\downarrow}(\lambda; \theta_s)\; T_{\downarrow}(\lambda; \bar\theta_v)^{1.05}\; T_g(\lambda)
+   T_{tot}(\lambda) = T_{\downarrow}(\lambda; \theta_s)\; T_{\downarrow}(\lambda; \bar\theta_v)^{1.05}\; T_g^{w}(\lambda)
 
 where :math:`T_{\downarrow}` is the total (direct + diffuse) transmittance of the downward irradiance
 from the LUT and :math:`\bar\theta_v` the viewing angle averaged over the bands.

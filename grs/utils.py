@@ -622,6 +622,29 @@ class GaseousTransmittance(Gases):
         Tg_raster = self._band_table(lut_abs.values, vals, 'tc')
         return Tg_raster.interp(tc=rounded)
 
+    def Twv_coupled(self, term, aot550, coef_outside=1.):
+        '''
+        Water-vapour transmittance of a term with the photon path-length model inside the absorption windows of
+        684-990 nm and the 6S factor `coef_outside` elsewhere (see :py:mod:`grs.gas_coupling`), convolved with
+        the spectral responses, on the CAMS grid.
+
+        :param term: ``'atm'`` (path reflectance) or ``'w'`` (water-leaving signal)
+        :param aot550: aerosol optical thickness at 550 nm, for the coefficients of the model
+        :param coef_outside: factor of the column outside the windows (6S approach)
+        :return: DataArray of the band transmittance with the dimensions of the CAMS raster plus ``wl``
+        '''
+        from .gas_coupling import band_water_vapor_transmittance
+
+        params = self.cams_gases['h2o']
+        rounded = self.cams.raster[params.name].round(params.resol)
+        vals = self._unique_values(rounded)
+        supports, wl_bands = self._srf_data()
+        table = band_water_vapor_transmittance(self.gas_lut['h2o'].values, self.gas_lut.wl.values,
+                                               float(self.air_mass_mean), vals, supports, term, aot550,
+                                               coef_outside)
+        Tg_raster = xr.DataArray(table.T, dims=('tc', 'wl'), coords={'tc': vals, 'wl': wl_bands}, name='Ttot')
+        return Tg_raster.interp(tc=rounded)
+
     def get_gaseous_optical_thickness(self):
         '''
         Get gaseous optical thickness from total column integrated concentration.

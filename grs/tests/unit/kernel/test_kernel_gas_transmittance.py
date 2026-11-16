@@ -92,7 +92,7 @@ class TestSetGasTransmittanceInitialization:
         monkeypatch.setattr(kernel_module, "_load_small", fake_load_small)
 
         kernel = kernel_for_gas_transmittance
-        kernel.set_gas_transmittance()
+        kernel.set_gas_transmittance(gas_coupling='6s')
 
         assert hasattr(kernel, "Tg_diff_raster")
         assert hasattr(kernel, "Tg_raster")
@@ -132,7 +132,7 @@ class TestSetGasTransmittanceInitialization:
         )
         monkeypatch.setattr(kernel_module, "_load_small", fake_load_small)
 
-        kernel_for_gas_transmittance.set_gas_transmittance()
+        kernel_for_gas_transmittance.set_gas_transmittance(gas_coupling='6s')
 
         assert len(loaded) == 2
         assert loaded[0].dims == ("wl", "y", "x")
@@ -175,7 +175,7 @@ class TestSetGasTransmittanceConfiguration:
         )
         monkeypatch.setattr(kernel_module, "_load_small", lambda data: data)
 
-        kernel_for_gas_transmittance.set_gas_transmittance()
+        kernel_for_gas_transmittance.set_gas_transmittance(gas_coupling='6s')
 
         assert calls[0]["gases"] == ["h2o", "ch4"]
         assert calls[0]["background"] is False
@@ -217,7 +217,7 @@ class TestSetGasTransmittanceOutputs:
         )
         monkeypatch.setattr(kernel_module, "_load_small", lambda data: data)
 
-        kernel_for_gas_transmittance.set_gas_transmittance()
+        kernel_for_gas_transmittance.set_gas_transmittance(gas_coupling='6s')
 
         assert kernel_for_gas_transmittance.Tg_diff_raster.dims == ("wl", "y", "x")
         assert kernel_for_gas_transmittance.Tg_raster.dims == ("wl", "y", "x")
@@ -246,7 +246,7 @@ class TestSetGasTransmittanceOutputs:
         )
         monkeypatch.setattr(kernel_module, "_load_small", lambda data: data)
 
-        kernel_for_gas_transmittance.set_gas_transmittance()
+        kernel_for_gas_transmittance.set_gas_transmittance(gas_coupling='6s')
 
         np.testing.assert_allclose(
             kernel_for_gas_transmittance.Tg_diff_raster.values,
@@ -256,3 +256,66 @@ class TestSetGasTransmittanceOutputs:
             kernel_for_gas_transmittance.Tg_raster.values,
             0.9,
         )
+
+# ============================================================
+# Tests path-length coupling (default)
+# ============================================================
+
+class TestSetGasTransmittancePathLength:
+
+    def test_terms_and_coefficients(self, monkeypatch, kernel_for_gas_transmittance, gas_transmittance_data):
+        """Path reflectance: coupled H2O 'atm' (0.5 outside the windows) x CH4 0.65; water-leaving: coupled H2O 'w'
+        (1 outside) x CH4 1; sunglint: whole columns, unchanged."""
+        diffuse, total = gas_transmittance_data
+        calls = []
+
+        class FakeGaseousTransmittance:
+            def __init__(self, prod, cams):
+                self.coef_abs_scat = {"h2o": 1, "ch4": 1}
+
+            def Twv_coupled(self, term, aot550, coef_outside=1.):
+                calls.append(("h2o", term, aot550, coef_outside))
+                return diffuse if term == "atm" else total * 0.5
+
+            def Tgas(self, gas_name, coef_abs_scat=1):
+                calls.append((gas_name, coef_abs_scat))
+                return xr.ones_like(total)
+
+            def get_gaseous_transmittance(self, gases, background):
+                calls.append(("6s", dict(self.coef_abs_scat)))
+                return total
+
+        monkeypatch.setattr(kernel_module, "GaseousTransmittance", FakeGaseousTransmittance)
+        monkeypatch.setattr(kernel_module, "_load_small", lambda data: data)
+
+        kernel = kernel_for_gas_transmittance
+        kernel.aot_ref_cams_mean = 0.12
+        kernel.set_gas_transmittance()
+
+        assert kernel.gas_coupling == "path_length"
+        assert ("h2o", "atm", 0.12, 0.5) in calls and ("ch4", 0.65) in calls
+        assert ("h2o", "w", 0.12, 1.) in calls and ("ch4", 1.) in calls
+        assert ("6s", {"h2o": 1, "ch4": 1}) in calls
+        np.testing.assert_allclose(kernel.Tg_diff_raster.values, 0.8)
+        np.testing.assert_allclose(kernel.Tg_raster.values, 0.9)
+        np.testing.assert_allclose(kernel.Tg_w_raster.values, 0.45)
+        assert kernel.Tg_w_raster.dims == ("wl", "y", "x")
+
+    def test_6s_water_leaving_equals_direct(self, monkeypatch, kernel_for_gas_transmittance, gas_transmittance_data):
+        diffuse, total = gas_transmittance_data
+
+        class FakeGaseousTransmittance:
+            def __init__(self, prod, cams):
+                self.coef_abs_scat = {"h2o": 1, "ch4": 1}
+
+            def get_gaseous_transmittance(self, gases, background):
+                return diffuse if self.coef_abs_scat["h2o"] == 0.5 else total
+
+        monkeypatch.setattr(kernel_module, "GaseousTransmittance", FakeGaseousTransmittance)
+        monkeypatch.setattr(kernel_module, "_load_small", lambda data: data)
+        kernel_for_gas_transmittance.set_gas_transmittance(gas_coupling='6s')
+        assert kernel_for_gas_transmittance.Tg_w_raster is kernel_for_gas_transmittance.Tg_raster
+
+    def test_rejects_unknown_coupling(self, kernel_for_gas_transmittance):
+        with pytest.raises(ValueError, match="gas_coupling"):
+            kernel_for_gas_transmittance.set_gas_transmittance(gas_coupling="decoupled")

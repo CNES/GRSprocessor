@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Dates are given for tagged releases only.
 
+## [Unreleased] - 2027 (branch `feature/abs_scat_coupling`, not part of 3.1.1)
+
+### Added
+- Coupling of the water-vapour absorption with the scattering (`settings: gas_coupling` of the configuration, argument
+  `gas_coupling` of `Process.execute`, default `'path_length'`): inside the absorption windows of 684-990 nm, the
+  water-vapour transmittance of the path reflectance (`Tg_diff`) and of the water-leaving signal (new `Tg_w` of the
+  kernel) follows the photon path-length model of radcalnet_oc, T = (1 + s2 eta M tau)^(-1/s2), with coefficients
+  fitted on SOS-ABS coupled simulations (new module `grs.gas_coupling`, table `data/lut/gases/gas_coupling_ppld.csv`,
+  `GaseousTransmittance.Twv_coupled`); the 6S factors are kept outside the windows and for CH4, and the sunglint keeps
+  the direct-beam `Tg`. `'6s'` gives the previous results. Sentinel-2: only B5-B8 change; on a humid scene (AAOT,
+  2025-07-20, 3.9 g cm-2, AOT 0.30) Rrs(705) +0.15, Rrs(740) +0.16, Rrs(842) -0.40 x 1e-4 sr-1, AOT unchanged.
+  Product attribute `gas_coupling`.
+
 ## [Unreleased] - 3.1.1
 
 ### Added
@@ -41,7 +54,6 @@ Dates are given for tagged releases only.
   ice passed the SWIR water index and were processed as water: they are now excluded from the processed pixels
   (`Masking.snow_ice`) and set in `mask`. Thresholds in `grs.mask.Settings`. Checked on the AERONET-OC L1C subsets
   of Lake Erie (ice kept) and Rio de la Plata (turbid plume no longer flagged).
-
 ### Changed
 - Requires GRSdriver >= 2.1.1 (was 2.0.4): 2.1 is the first version reading the Level-1 products in place from
   a bucket (`GRSdriver.remote`), used by the URL inputs above; 2.1.1 gives the Landsat relative azimuth in the

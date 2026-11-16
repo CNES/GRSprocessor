@@ -826,27 +826,42 @@ class Kernel():
             return xp_slope.transpose('y', 'x')
         return xp_slope.transpose('wl', 'y', 'x')
 
-    def set_gas_transmittance(self):
+    def set_gas_transmittance(self, gas_coupling='path_length'):
         r'''
         Gaseous transmittance (H2O, CH4) of the low altitude gases, on the coarse grid.
 
-        Sets ``Tg_diff_raster`` (diffuse light, absorption-scattering coefficients 0.5 / 0.65) and
-        ``Tg_raster`` (coefficients 1), dimensions (wl, y, x). They are loaded in memory once (coarse data):
-        the blocks interpolate them to their own grid.
+        Sets, dimensions (wl, y, x), loaded in memory once (coarse data; the blocks interpolate them to their grid):
+
+        * ``Tg_diff_raster``: path reflectance (diffuse light);
+        * ``Tg_raster``: direct beam (sunglint), whole columns;
+        * ``Tg_w_raster``: water-leaving signal.
 
         With :math:`T_{gas}(\lambda; c)` the band transmittance of a gas for the column :math:`c` and
-        :math:`C_{gas}` the CAMS total column:
+        :math:`C_{gas}` the CAMS total column, the 6S approach (``gas_coupling='6s'``) gives
 
         .. math::
 
            T_g(\lambda) = \prod_{gas \in \{H_2O,\, CH_4\}} T_{gas}(\lambda;\, C_{gas}),
            \qquad
-           T_g^{diff}(\lambda) = T_{H_2O}(\lambda;\, 0.5\, C_{H_2O})\; T_{CH_4}(\lambda;\, 0.65\, C_{CH_4})
+           T_g^{diff}(\lambda) = T_{H_2O}(\lambda;\, 0.5\, C_{H_2O})\; T_{CH_4}(\lambda;\, 0.65\, C_{CH_4}),
+           \qquad
+           T_g^{w} = T_g
 
         The coefficients :math:`k_{gas} < 1` of :math:`T_g^{diff}` account for the gases located below the
-        scattering layer, which absorb only part of the diffuse light path (6S approach).
+        scattering layer, which absorb only part of the diffuse light path.
+
+        With ``gas_coupling='path_length'`` (default), the water vapour of :math:`T_g^{diff}` and :math:`T_g^{w}` is
+        computed inside the absorption windows of 684-990 nm with the photon path-length model of ``radcalnet_oc``
+        (terms ``'atm'`` and ``'w'``, see :py:mod:`grs.gas_coupling`), for the mean CAMS AOT(550) of the scene; the 6S
+        factors are kept outside the windows and for CH4. :math:`T_g` (sunglint, direct beam) is unchanged.
+
+        :param gas_coupling: ``'path_length'`` or ``'6s'``
         '''
-        logging.info('set gaseous transmittance')
+        from .gas_coupling import GAS_COUPLINGS
+        if gas_coupling not in GAS_COUPLINGS:
+            raise ValueError(f'gas_coupling must be one of {GAS_COUPLINGS}, not {gas_coupling!r}')
+        logging.info('set gaseous transmittance (%s)', gas_coupling)
+        self.gas_coupling = gas_coupling
         # -------------------------------------------------------------
         # SET GASEOUS TRANSMITTANCE FOR LOW ALTITUDE GASES
         # -------------------------------------------------------------
@@ -855,14 +870,24 @@ class Kernel():
         # set total transmittance values
         gas_trans.coef_abs_scat['h2o'] = 0.5
         gas_trans.coef_abs_scat['ch4'] = 0.65
-        self.Tg_diff_raster = _load_small(
-            gas_trans.get_gaseous_transmittance(gases=gases, background=False).transpose("wl", "y", "x"))
+        if gas_coupling == 'path_length':
+            Tg_diff = (gas_trans.Twv_coupled('atm', self.aot_ref_cams_mean, coef_outside=0.5) *
+                       gas_trans.Tgas('ch4', 0.65))
+        else:
+            Tg_diff = gas_trans.get_gaseous_transmittance(gases=gases, background=False)
+        self.Tg_diff_raster = _load_small(Tg_diff.transpose("wl", "y", "x"))
 
         # set total transmittance values
         for gas in gases:
             gas_trans.coef_abs_scat[gas] = 1
         self.Tg_raster = _load_small(
             gas_trans.get_gaseous_transmittance(gases=gases, background=False).transpose("wl", "y", "x"))
+        if gas_coupling == 'path_length':
+            self.Tg_w_raster = _load_small(
+                (gas_trans.Twv_coupled('w', self.aot_ref_cams_mean, coef_outside=1.) *
+                 gas_trans.Tgas('ch4', 1.)).transpose("wl", "y", "x"))
+        else:
+            self.Tg_w_raster = self.Tg_raster
 
     # ------------------------------------------------------------------
     # block functions
@@ -1427,6 +1452,9 @@ class Kernel():
             _pressure = self._surface_pressure.interp(x=x_subset, y=y_subset).values.astype(np.float32)
             _Tg_diff_raster = self.Tg_diff_raster.interp(x=x_subset, y=y_subset).values.astype(np.float32)
             _Tg_raster = self.Tg_raster.interp(x=x_subset, y=y_subset).values.astype(np.float32)
+            # water-leaving signal (equal to Tg_raster with gas_coupling='6s'); getattr: kernels set up by hand
+            _Tg_w_raster = getattr(self, 'Tg_w_raster', self.Tg_raster).interp(
+                x=x_subset, y=y_subset).values.astype(np.float32)
 
             _raa = raster.raa
             _vza = raster.vza
@@ -1443,8 +1471,8 @@ class Kernel():
                     return xr.DataArray(_pack(da.values), dims=da.dims)
 
                 _band_rad, _sza, _raa, _vza, _sigma2_ = map(_pack_da, (_band_rad, _sza, _raa, _vza, _sigma2_))
-                _pressure, _Tg_diff_raster, _Tg_raster, _aot_ref_raster = map(
-                    _pack, (_pressure, _Tg_diff_raster, _Tg_raster, _aot_ref_raster))
+                _pressure, _Tg_diff_raster, _Tg_raster, _Tg_w_raster, _aot_ref_raster = map(
+                    _pack, (_pressure, _Tg_diff_raster, _Tg_raster, _Tg_w_raster, _aot_ref_raster))
                 Ny, Nx = 1, npix
 
             arr_tmp = np.full((Nwl, Ny, Nx), np.nan, dtype=np.float32)
@@ -1494,9 +1522,9 @@ class Kernel():
             Tup = _R_._interp_Tlut(self.vzas, _vza_mean, Ttot_Ed_lut.aot_ref.values,
                                    _aot_ref_raster, Nwl, Ny, Nx, Ttot_Ed_lut.values ** 1.05)
             Tdown *= Tup
-            Tdown *= _Tg_raster
+            Tdown *= _Tg_w_raster
             Ttot_du = Tdown
-            del Tup
+            del Tup, _Tg_w_raster
 
             # sunglint of the reference band lambda_r estimated in the SWIR bands, as in aerosol_visible_chunk (for a
             # mono-view sensor the slope probability is the same for all the bands and cancels out)

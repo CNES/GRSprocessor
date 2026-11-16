@@ -35,6 +35,10 @@ settings:
   # Water pixels: (blue - SWIR1) / (blue + SWIR1) > 0 and SWIR2 < 0.2, the water test of the processing
   # (clouds not yet masked). 0: stop only when no pixel passes the test. Not used with allpixels.
   min_water_area: 1.0
+  # water-vapour transmittance of the scattered light: 'path_length' (photon path-length model of radcalnet_oc in
+  # the absorption windows of 684-990 nm, coupled with the scattering) or '6s' (fixed fraction of the column,
+  # GRSprocessor <= 3.1.1); argument gas_coupling of Process.execute
+  gas_coupling: 'path_length'
 
 # retrieval of the aerosol optical thickness (AOT), see the methods page of the documentation; the
 # parameters of the same name of Process.execute override them, aot_resolution also --aot_resolution
