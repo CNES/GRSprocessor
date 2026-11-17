@@ -219,6 +219,14 @@ config = load_config()
 
 AEROSOL_MODELS = config['settings']['aerosol_models']
 AEROSOL_COMBINATION = config['settings']['aerosol_combination']
+#: scaling of the path reflectance with the surface pressure: 'rayleigh' (Rayleigh part only, scaled as
+#: (P/P_LUT)^D with D = dln R_ray / dln tau_r from the wavelength nodes of the LUT, and diffuse transmittances; validated
+#: with OSOAA runs in radcalnet_oc, scripts/rayleigh_pressure) or 'linear' (whole path reflectance times P / P_ref,
+#: GRSprocessor <= 3.1.x)
+PRESSURE_SCALING = config['settings'].get('pressure_scaling', 'rayleigh')
+#: pressure (Pa) of the Rayleigh optical thickness of the OSOAA runs of the LUTs (AP.MOT: Bodhaine et al. 1999 at
+#: 1015.2 hPa, e.g. 0.360251 at 400 nm against 0.359559 at 1013.25 hPa)
+LUT_PRESSURE = 101520.
 
 # arrays smaller than this (bytes) are loaded in memory once instead of being recomputed by every block
 _SMALL_ARRAY_BYTES = 512 * 2 ** 20
@@ -227,6 +235,30 @@ _SMALL_ARRAY_BYTES = 512 * 2 ** 20
 # of numba threads per block only oversubscribes the cores (8 dask x 1 numba thread: as fast as 8 x 40 on 40
 # cores, and only ``processor.ncpu`` busy cores, e.g. on a shared node or a PBS/SLURM allocation)
 NUMBA_THREADS_PER_BLOCK = 1
+
+
+def _rayleigh_sensitivity(Rray):
+    """D = dln R_ray / dln tau_r along the wavelength nodes of the Rayleigh reflectance ``Rray`` (wl in nm); 1 (single
+    scattering) where it is not defined (e.g. a single node or a constant optical thickness)."""
+    tau = AuxData().rot.interp(wl=Rray.wl.values, kwargs={'fill_value': 'extrapolate'}).values
+
+    def sensitivity(r):
+        if r.shape[-1] < 2:
+            return np.ones_like(r)
+        with np.errstate(divide='ignore', invalid='ignore'):
+            D = np.gradient(np.log(np.clip(r, 1e-12, None)), np.log(tau), axis=-1)
+        return np.where(np.isfinite(D), D, 1.)
+
+    return xr.apply_ufunc(sensitivity, Rray, input_core_dims=[['wl']],
+                          output_core_dims=[['wl']]).transpose(*Rray.dims)
+
+
+def _interp_wl_loglog_linear(da, wl):
+    """Linear interpolation in log(wavelength) (for a smooth quantity such as D)."""
+    out = da.assign_coords(wl=np.log(da.wl)).interp(wl=np.log(wl), kwargs={'fill_value': 'extrapolate'})
+    if not isinstance(wl, xr.DataArray):
+        out = out.assign_coords(wl=np.asarray(wl))
+    return out
 
 
 def _call_with_numba_threads(func, nthreads, *args, **kwargs):
@@ -459,6 +491,8 @@ class Kernel():
 
         self.wl_true = prod.raster.wl_true
         self.pressure_ref = 101320.
+        self.lut_pressure = LUT_PRESSURE
+        self.pressure_scaling = PRESSURE_SCALING
 
         if 'S2' in prod.sensor:
             self.monoview = False
@@ -711,6 +745,9 @@ class Kernel():
         # ----------------------------------------
         self.Rray = (_interp_wl_loglog(Rray_ang, self.wl_true) /
                      np.cos(np.radians(Rray_ang.sza)))
+        # logarithmic sensitivity of the Rayleigh reflectance to the Rayleigh optical thickness, from the
+        # wavelength nodes of the LUT (1 in single scattering, ~0.9 at 400 nm), for the pressure scaling
+        self.Dray = _interp_wl_loglog_linear(_rayleigh_sensitivity(Rray_ang), self.wl_true)
 
         # ----------------------------------------
         # interpolation atmo diffuse light
@@ -730,6 +767,7 @@ class Kernel():
         # the tables are used by every block: compute them once if they are lazy
         self.trans_aero_lut = _load_small(self.trans_aero_lut)
         self.Rray = _load_small(self.Rray)
+        self.Dray = _load_small(self.Dray)
         self.Rdiff_lut = _load_small(self.Rdiff_lut)
         self.aot_lut = _load_small(self.aot_lut)
 
@@ -741,6 +779,42 @@ class Kernel():
         _auxdata = AuxData(wl=self.wl_true)  # wl=masked.wl)
         self.sunglint_eps = _load_small(_auxdata.sunglint_eps)  # ['mean'].interp(wl=wl_true)
         self.rot = _load_small(_auxdata.rot)
+
+    def rayleigh_pressure_delta(self, _R_, sza, vza, azi, pressure, Nwl, Ny, Nx, iwl=None):
+        r"""
+        Change of the Rayleigh reflectance from the pressure of the LUT :math:`P_0` to the surface pressure :math:`P`
+        (``pressure_scaling='rayleigh'``):
+
+        .. math::
+
+           \Delta R_{ray} = R_{ray}\left[(P/P_0)^D - 1\right], \qquad D = \frac{d\ln R_{ray}}{d\ln\tau_r}
+
+        :param _R_: `Rasterization` of the kernel
+        :param sza, vza, azi: angles of the pixels (as for ``interp_Rlut_rayleigh``)
+        :param pressure: surface pressure (Pa), (y, x)
+        :param iwl: indices of the bands (subset of the LUT), or None for all the bands
+        :return: float32 array (wl, y, x), or None with ``pressure_scaling='linear'`` (also for kernels set up by
+            hand without the Rayleigh tables of `lut_preparation`)
+        """
+        if getattr(self, 'pressure_scaling', PRESSURE_SCALING) != 'rayleigh' or getattr(self, 'Dray', None) is None:
+            return None
+        Rray = self.Rray.transpose('wl', 'sza', 'vza', 'azi').values
+        D = self.Dray.transpose('wl', 'sza', 'vza', 'azi').values
+        if iwl is not None:
+            Rray, D = Rray[iwl], D[iwl]
+        Rray = np.ascontiguousarray(Rray, dtype=np.float64)
+        D = np.ascontiguousarray(D, dtype=np.float64)
+        R_px = _R_.interp_Rlut_rayleigh(self.szas, sza, self.vzas, vza, self.azis, azi, Nwl, Ny, Nx, Rray)
+        D_px = _R_.interp_Rlut_rayleigh(self.szas, sza, self.vzas, vza, self.azis, azi, Nwl, Ny, Nx, D)
+        lnx = np.log(np.asarray(pressure, dtype=np.float64) / getattr(self, 'lut_pressure', LUT_PRESSURE))
+        return (R_px * np.expm1(D_px * lnx)).astype(np.float32)
+
+    def scale_pressure(self, Rdiff, dRray, pressure_ratio):
+        """Path reflectance of the LUT at the surface pressure: ``Rdiff + dRray`` ('rayleigh') or
+        ``Rdiff * P / P_ref`` ('linear', ``dRray`` None)."""
+        if dRray is None:
+            return Rdiff * pressure_ratio
+        return Rdiff + dRray
 
     def mu_N(self,
              sza,
@@ -971,7 +1045,9 @@ class Kernel():
                                           Nwl, Ny, Nx,
                                           Rdiff_lut_.interp(aot_ref=aot_ref, method='linear').values)
 
-        _Rdiff = _Rdiff * _Tg_abs_diff * _pressure_
+        dRray = self.rayleigh_pressure_delta(_R_, _sza.values, _vza.values, _azi.values, _pressure, Nwl, Ny, Nx,
+                                             iwl=idx_nir)
+        _Rdiff = self.scale_pressure(_Rdiff, dRray, _pressure_) * _Tg_abs_diff
 
         #  correction for diffuse light
         Rcorr = _band_rad - _Rdiff
@@ -1072,6 +1148,7 @@ class Kernel():
         _azi = ((180. - _raa) % 360).values
 
         _pressure_ = _pressure / self.pressure_ref
+        dRray = self.rayleigh_pressure_delta(_R_, _sza, _vza, _azi, _pressure, Nwl, Ny, Nx, iwl=idx_swir)
         band = _band_rad.values
 
         counter = _NegativeCounter(base_threshold=0.)
@@ -1083,7 +1160,7 @@ class Kernel():
                                               self.azis, _azi,
                                               Nwl, Ny, Nx, Rdiff_values[iaot][idx_swir])
 
-            _Rdiff = _Rdiff * _Tg_abs_diff * _pressure_
+            _Rdiff = self.scale_pressure(_Rdiff, dRray, _pressure_) * _Tg_abs_diff
 
             #  correction for diffuse light
             Rcorr = band - _Rdiff
@@ -1236,6 +1313,7 @@ class Kernel():
         vza_values = _vza.values
         azi_values = _azi.values
         rot_term = rot * np.mean(_pressure_)
+        dRray = self.rayleigh_pressure_delta(_R_, sza_values, vza_values, azi_values, _pressure, Nwl, Ny, Nx)
 
         aot_ref_bound = np.min([aot_ref_max_in * 1.02, self.aot_ref_lim])
         aot_refs = np.linspace(0, aot_ref_bound, 21)
@@ -1264,7 +1342,7 @@ class Kernel():
                                               Nwl, Ny, Nx,
                                               Rdiff_values[iaots[i]])
 
-            _Rdiff = _Rdiff * _Tg_abs_diff * _pressure_
+            _Rdiff = self.scale_pressure(_Rdiff, dRray, _pressure_) * _Tg_abs_diff
 
             #  correction for diffuse light
             Rcorr = band - _Rdiff
@@ -1500,9 +1578,10 @@ class Kernel():
                                      self.aot_refs, _aot_ref_raster,
                                      Nwl, Ny, Nx, self.Rdiff_lut.values)
 
+            dRray = self.rayleigh_pressure_delta(_R_, _sza.values, _vza.values, _azi.values, _pressure, Nwl, Ny, Nx)
+            _Rdiff = self.scale_pressure(_Rdiff, dRray, _pressure_)
             _Rdiff *= _Tg_diff_raster
-            _Rdiff *= _pressure_
-            del _Tg_diff_raster
+            del _Tg_diff_raster, dRray
 
             _aot = _R_._interp_aotlut(self.aot_lut.aot_ref.values,
                                       _aot_ref_raster, Nwl, Ny, Nx, self.aot_lut.values)
@@ -1522,6 +1601,14 @@ class Kernel():
             Tup = _R_._interp_Tlut(self.vzas, _vza_mean, Ttot_Ed_lut.aot_ref.values,
                                    _aot_ref_raster, Nwl, Ny, Nx, Ttot_Ed_lut.values ** 1.05)
             Tdown *= Tup
+            if getattr(self, 'pressure_scaling', PRESSURE_SCALING) == 'rayleigh' and \
+                    getattr(self, 'Dray', None) is not None:
+                # diffuse transmittances at the surface pressure: half of the change of the Rayleigh scattering lost
+                # for the direct beam, exp(-dtau_r (1 / 2 mu_s + 1 / 2 mu_v))
+                dtau = (self.rot.values.reshape(-1, 1, 1) * (_pressure - getattr(self, 'lut_pressure', LUT_PRESSURE))
+                        / 101325.)
+                _mu = 0.5 / np.cos(np.radians(_sza.values)) + 0.5 / np.cos(np.radians(_vza_mean))
+                Tdown *= np.exp(-dtau * _mu).astype(np.float32)
             Tdown *= _Tg_w_raster
             Ttot_du = Tdown
             del Tup, _Tg_w_raster

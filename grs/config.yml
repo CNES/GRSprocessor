@@ -39,6 +39,11 @@ settings:
   # the absorption windows of 684-990 nm, coupled with the scattering) or '6s' (fixed fraction of the column,
   # GRSprocessor <= 3.1.1); argument gas_coupling of Process.execute
   gas_coupling: 'path_length'
+  # scaling of the path reflectance of the LUTs (OSOAA runs at 1015.2 hPa) with the CAMS surface pressure: 'rayleigh'
+  # (Rayleigh part only, (P/P_LUT)^D with D = dln R_ray / dln tau_r from the wavelength nodes of the LUT, and diffuse
+  # transmittances; validated with OSOAA in radcalnet_oc) or 'linear' (whole path reflectance times P / 1013.2 hPa,
+  # GRSprocessor <= 3.1.x)
+  pressure_scaling: 'rayleigh'
 
 # retrieval of the aerosol optical thickness (AOT), see the methods page of the documentation; the
 # parameters of the same name of Process.execute override them, aot_resolution also --aot_resolution

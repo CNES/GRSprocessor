@@ -9,6 +9,18 @@ Dates are given for tagged releases only.
 ## [Unreleased] - 2027 (branch `feature/abs_scat_coupling`, not part of 3.1.1)
 
 ### Added
+- Pressure scaling of the Rayleigh scattering of the path reflectance (`settings: pressure_scaling` of the
+  configuration, default `'rayleigh'`; branch `feature/rayleigh_pressure`): the LUTs are OSOAA runs with the Rayleigh
+  optical thickness of 1015.2 hPa (`LUT_PRESSURE`); the Rayleigh reflectance (`Rray`) is scaled as
+  R_ray [(P/P_LUT)^D - 1] with D = dln R_ray / dln tau_r from the wavelength nodes of the LUT (`Dray`, 0.90 at
+  400 nm, ~1 beyond 500 nm) and added to the path reflectance at the CAMS surface pressure, in the four steps
+  (rugosity, SWIR and visible aerosol retrievals, final correction), and the diffuse transmittances of the Rrs are
+  multiplied by exp(-dtau_r (1/2mu_s + 1/2mu_v)) (`Kernel.rayleigh_pressure_delta`, `Kernel.scale_pressure`). It
+  replaces the scaling of the whole path reflectance (aerosols included) by P / 1013.2 hPa, which gave +0.2 % of the
+  path reflectance at the reference pressure (+0.26e-3 at 400 nm) and +/-1.5-2 % in the SWIR for +/-20 hPa (scaling
+  of the aerosol part); validated with OSOAA runs at +/-20 hPa in radcalnet_oc (`scripts/rayleigh_pressure`: within
+  0.03 % of the path reflectance for a Rayleigh atmosphere, 0.25 % with AOT 0.1). `'linear'` gives the previous
+  results.
 - Coupling of the water-vapour absorption with the scattering (`settings: gas_coupling` of the configuration, argument
   `gas_coupling` of `Process.execute`, default `'path_length'`): inside the absorption windows of 684-990 nm, the
   water-vapour transmittance of the path reflectance (`Tg_diff`) and of the water-leaving signal (new `Tg_w` of the
