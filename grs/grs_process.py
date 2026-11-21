@@ -276,6 +276,8 @@ class Process:
         self.trans_lut_file = str(lut_path('transmittance'))
         self.cams_dir = config['path']['cams']
         self.Nproc = config['processor']['ncpu']
+        # device of OmniCloudMask (grs.mask.Masking), 'auto': GPU when available
+        self.ocm_device = config['processor'].get('ocm_device', 'cpu')
         self.pressure_ref = 101500.
         # mask recipe (bits of grs.mask): keep the water index pixels (3); mask nodata (0), SURFWATER cloud
         # and shadow (10), OmniCloudMask thick cloud, thin cloud and shadow (11-13), Landsat dilated cloud (14),
@@ -285,6 +287,8 @@ class Process:
         self.min_water_area = config['settings'].get('min_water_area', 0.)
         # gaseous transmittance of the scattered light (see Kernel.set_gas_transmittance)
         self.gas_coupling = config['settings'].get('gas_coupling', 'path_length')
+        # wave slope probability in the sunglint normalisation (Kernel.p_slope), off by default
+        self.p_slope = bool(config['settings'].get('p_slope', False))
         self.successful = False
         # True when execute stopped because the image has (almost) no water (see min_water_area)
         self.no_water = False
@@ -316,6 +320,7 @@ class Process:
                 provide_kernel=False,
                 min_water_area=None,
                 gas_coupling=None,
+                p_slope=None,
                 storage_options=None
                 ):
 
@@ -380,6 +385,9 @@ class Process:
             model of ``radcalnet_oc`` in the absorption windows of 684-990 nm, see `grs.gas_coupling`) or ``'6s'``
             (fixed 6S factors, GRSprocessor <= 3.1.1); None: ``settings: gas_coupling`` of the configuration
             (default ``'path_length'``)
+        :param p_slope: use the Cox-Munk wave slope probability in the sunglint normalisation (see
+            :py:meth:`grs.grs_kernel.Kernel.p_slope`, not validated); None: ``settings: p_slope`` of the
+            configuration (False by default: P_slope = 1)
         :return: the kernel (None if the image has no water or no clear-sky water pixel)
 
         Examples
@@ -581,7 +589,9 @@ class Process:
                 raise GRS_IO_Exception(surfwater_file, exc)
 
         masking_ = Masking(prod.raster)
+        masking_.OCM_inference_device = masking_.OCM_mosaic_device = self.ocm_device
         prod.raster = masking_.process(output="prod")
+        ocm_device_used = getattr(masking_, 'OCM_device_used', None)
 
         # -- clean up
         prod.raster = prod.raster.drop_vars(["surfwater"])
@@ -720,10 +730,13 @@ class Process:
         ######################################
         # load algorithm kernel
         ######################################
+        if p_slope is None:
+            p_slope = self.p_slope
         self.kernel = Kernel(prod,
                              aero_lut,
                              trans_lut,
-                             cams)
+                             cams,
+                             use_p_slope=p_slope)
         kernel = self.kernel
 
         # option for dev purposes
@@ -934,6 +947,11 @@ class Process:
         l2_prod = l2_prod.set_coords('central_wavelength')
         prod.raster.attrs['opac_model'] = opac_model
         prod.raster.attrs['gas_coupling'] = kernel.gas_coupling
+        # wave slope probability of the sunglint normalisation: 'cox_munk_iso' or 'off' (P_slope = 1)
+        prod.raster.attrs['p_slope'] = 'cox_munk_iso' if kernel.use_p_slope else 'off'
+        # device on which OmniCloudMask ran ('cpu' or 'cuda'): same mask in fp32
+        if ocm_device_used:
+            prod.raster.attrs['ocm_device'] = ocm_device_used
         # pixel size (meter) of the coarse raster of the aerosol retrieval
         prod.raster.attrs['aot_resolution'] = kernel.coarse_resolution
 

@@ -53,6 +53,11 @@ Dates are given for tagged releases only.
   Rrs (560, 665 nm) against the glint for a grid of AOT; pooled over the blocks under strong glint
   (`glint_aot_min_glint`, default 0.02), their zero crossing gives an AOT clipped to the admissible window
   of the retrieval. Removes most of the glint stripes due to the over-estimated AOT on glinted scenes.
+- Switch of the wave slope probability of the sunglint normalisation (`settings: p_slope` of the configuration
+  or `p_slope` argument of `execute`, default false): false keeps P_slope = 1 (results unchanged), true
+  evaluates the isotropic Cox-Munk probability in `Kernel.p_slope` (development option, not validated:
+  azimuth convention). New `Kernel(use_p_slope=...)` and product attribute `p_slope` (`off` or
+  `cox_munk_iso`).
 - Unit tests of the `Kernel` retrievals (`grs/tests/unit/kernel/`: LUT preparation, coarse rasters, wind,
   SWIR and visible aerosol, final processing), of the masking, output product, configuration, command line,
   exceptions and utilities (from `develop`, PR #24 and #26).
@@ -77,6 +82,18 @@ Dates are given for tagged releases only.
   - CAMS NetCDF3 files (monthly global files `cams_forecast_YYYY-MM.nc`) read with the xarray `scipy`
     engine (memory map): the area of an image is read in ~5 s instead of ~50 s from a hard disk when the
     file is not in the cache. The NetCDF4 files (daily archive, ADS downloads) keep the default engine.
+  - CAMS NetCDF4 files of the new ADS layout (`forecast_reference_time` x `forecast_period`, e.g. the monthly
+    global files since 2024-07): the date and the longitudes of the image are selected on the lazy file before
+    the stacking of the forecast times, which read the whole latitude band of the image around the globe
+    (`CamsProduct.load`, new `grs.cams._select_longitudes`, also for the images across the Greenwich
+    meridian). Same CAMS values; about 2x faster from a hard disk (monthly file of 5.3 GB not in the cache:
+    239 -> 139 s at AAOT, 235 -> 114 s across the Greenwich meridian, on a busy disk).
+  - OmniCloudMask on the GPU when there is one (`processor: ocm_device` of the configuration, default
+    `'auto'`: CUDA when torch finds a GPU, else CPU; `'cpu'`, `'cuda'`): same products (Sentinel-2 tile
+    32TQR at 60 m, bit-identical Rrs, AOT, mask and flags), cloud screening of the tile 78-101 s -> 27-36 s and
+    `execute` 142-162 s -> 75-78 s on a busy 40-core workstation (Quadro RTX 5000; ~8 s of CUDA start-up at
+    the first call of a process, 0.4 GB of GPU memory). A CUDA failure (e.g. out of GPU memory when several
+    runs share the GPU) logs a warning and runs on the CPU. Product attribute `ocm_device`.
   - LUT preparation: only the window of the radiance LUT around the angles of the image is read, once
     per run, and the aerosol models are mixed before the angular interpolation (45 + 26 s -> 21 + 7 s for
     the first and refined LUTs).
@@ -131,6 +148,11 @@ Dates are given for tagged releases only.
   unreadable input (was -1, i.e. 255), 3 for an image skipped on purpose without product (cloud cover, no water,
   was 0). `grs.run.main` returns it (`argv` argument for tests) and closes its log files; the `--no_clobber` check of
   the launcher also finds the Zarr products and the no-water marker.
+
+### Removed
+- `product`: the commented-out Earth-Sun distance factor `U` and solar irradiance of the L1C metadata (unused:
+  GRS works on the L1C TOA reflectance and needs no solar spectrum), and the test of `prod.U` that no longer
+  matched the code.
 
 ## [3.1.0]
 

@@ -44,6 +44,10 @@ settings:
   # transmittances; validated with OSOAA in radcalnet_oc) or 'linear' (whole path reflectance times P / 1013.2 hPa,
   # GRSprocessor <= 3.1.x)
   pressure_scaling: 'rayleigh'
+  # isotropic Cox-Munk wave slope probability P_slope in the spectral normalisation of the sunglint
+  # (Kernel.p_slope; also Process.execute(p_slope=...)). false: P_slope = 1, the sunglint only scales with
+  # the Fresnel reflectance. true is for development: the formula is not validated (azimuth convention)
+  p_slope: false
 
 # retrieval of the aerosol optical thickness (AOT), see the methods page of the documentation; the
 # parameters of the same name of Process.execute override them, aot_resolution also --aot_resolution
@@ -72,4 +76,8 @@ aerosol:
 processor:
   ncpu: 8                       # number of processes of the parallel parts
   chunk: 512                    # size (pixels) of the processing blocks
+  # device of the OmniCloudMask cloud screening: 'auto' (GPU when torch finds one, else CPU), 'cpu' or
+  # 'cuda'; same mask, ~0.5 s instead of ~12 s per Sentinel-2 tile on a GPU (+ ~8 s of CUDA start-up per
+  # process); a CUDA failure (e.g. out of GPU memory) falls back to the CPU
+  ocm_device: 'auto'
   netcdf_engine: 'h5netcdf'     # engine used to read the NetCDF inputs
