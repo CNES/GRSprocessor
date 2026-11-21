@@ -148,7 +148,7 @@ Version history
 '''
 
 __package__ = 'grs'
-__version__ = '3.1.1'
+__version__ = '3.2.0.dev0'
 
 
 import importlib

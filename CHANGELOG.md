@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Dates are given for tagged releases only.
 
-## [Unreleased] - 2027 (branch `feature/abs_scat_coupling`, not part of 3.1.1)
+## [3.2.0.dev0] - unreleased (branch `feature/abs_scat_coupling`, 2027 delivery)
 
 ### Added
 - Pressure scaling of the Rayleigh scattering of the path reflectance (`settings: pressure_scaling` of the
