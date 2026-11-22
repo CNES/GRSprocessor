@@ -15,9 +15,20 @@ import nbformat as nbf
 SITE = sys.argv[1] if len(sys.argv) > 1 else 'AAOT'
 # platforms with several AERONET-OC series (same coordinates), merged
 INSITU = {'Venise+AAOT': ['Venise', 'AAOT']}.get(SITE, [SITE])
-# period of the images: the whole Sentinel-2 record for the merged platforms, a couple of years up to now otherwise
-PERIOD = {'Venise+AAOT': ('2015-07-01', '2026-11-14')}.get(SITE, ('2024-11-14', '2026-11-14'))
+# other sites of the archive of AERONET-OC L1C subsets (/data/satellite/Sentinel-2/subset/aeronet/L1C), whole record
+ARCHIVE_SITES = {
+    'Banana_River': 'the **Banana_River** platform (Indian River Lagoon, Florida, 28.367 N, 80.633 W, tile 17RNM)',
+    'Lake_Erie': 'the **Lake_Erie** crib (western basin of Lake Erie, 41.826 N, 83.194 W, tile 17TLG)',
+    'RdP-EsNM': 'the **RdP-EsNM** platform (Rio de la Plata, 34.818 S, 57.896 W, tile 21HVB)',
+    'Galata_Platform': 'the Galata platform (**Galata_Platform**, western Black Sea off Varna, 43.045 N, 28.193 E, '
+                       'tile 35TNH)',
+    'Lucinda': 'the **Lucinda** jetty (Great Barrier Reef lagoon, Queensland, 18.520 S, 146.386 E, tile 55KDV)',
+}
+# period of the images: the whole Sentinel-2 record for the merged platforms and the sites of the archive, a couple of
+# years up to now otherwise
+PERIOD = ('2015-07-01', '2026-11-14') if SITE == 'Venise+AAOT' or SITE in ARCHIVE_SITES else ('2024-11-14', '2026-11-14')
 DESCRIPTION = {
+    **{s: d + '. Whole Sentinel-2 record (L1C subsets of the archive)' for s, d in ARCHIVE_SITES.items()},
     'AAOT': 'the Acqua Alta Oceanographic Tower (**AAOT**, northern Adriatic, 45.314 N, 12.508 E, tile 32TQR). '
             'Venise is the former name of the same platform, with data until 2023-03: it can be used for the '
             "older years (`SITE = 'Venise'`)",
