@@ -38,7 +38,27 @@ def test_total_transmittance(gas):
 def test_background_transmittance(gas):
     tb = gas.Tgas_background()
     assert dict(tb.sizes) == {'y': 12, 'x': 12, 'wl': 13}
-    assert np.all((tb.values > 0.97) & (tb.values <= 1))
+    # direct beam (coef_abs_scat 1, as in the TOA correction): B11 (1610 nm) the most absorbed, CO2 ~4 %
+    assert np.all((tb.values > 0.95) & (tb.values <= 1))
+    assert float(tb.mean(['x', 'y']).idxmin('wl')) == pytest.approx(1610, abs=10)
+
+
+def test_default_coef_abs_scat(gas):
+    # direct beam for all the gases by default (the kernel sets its own h2o/ch4 factors)
+    assert set(utils.Gases().coef_abs_scat.values()) == {1.}
+
+
+def test_background_o4_scales_as_pressure_squared(gas):
+    # optical thickness of the background gases at P: (co + co2 + o2) P/1000 + o4 (P/1000)²
+    tb = gas.Tgas_background()
+    gl = gas.gas_lut
+    p = float(gas.pressure.round(1).values.ravel()[0])
+    tau = (gl.co + gl.co2 + gl.o2) * p / 1000 + gl.o4 * (p / 1000) ** 2
+    supports, wl_bands = gas._srf_data()
+    expected = [w @ np.exp(-float(gas.air_mass_mean) * tau.values[idx]) for idx, w in supports]
+    y, x = [int(np.argwhere(gas.pressure.round(1).values == p)[0][i]) for i in (0, 1)]
+    got = tb.isel({gas.pressure.dims[0]: y, gas.pressure.dims[1]: x}).sel(wl=wl_bands)
+    np.testing.assert_allclose(got.values, expected, rtol=1e-6)
 
 
 @pytest.mark.parametrize('alt, psl, expected', [

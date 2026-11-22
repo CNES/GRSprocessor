@@ -400,7 +400,9 @@ class Gases():
     coef_abs_scat : dict
         Per-gas factor (6S-like) accounting for the vertical distribution of the absorber relative to a
         scattering layer above it. It scales the CAMS column of ch4, no2, o3, h2o in `Tgas`, and the
-        co2, o2, o4 absorption of the background mixture in `Tgas_background`.
+        co2, o2, o4 absorption of the background mixture in `Tgas_background`. Default 1 for all the gases
+        (direct beam, used for the correction of the whole TOA signal); the kernel sets its own factors of h2o and
+        ch4 for the path reflectance (`grs_kernel.Kernel.set_gas_transmittance`).
     '''
 
     def __init__(self):
@@ -411,13 +413,8 @@ class Gases():
         self.tno2c = 3e-6
         self.tch4c = 1e-2
         self.psl = 1013
-        self.coef_abs_scat = {'co2':0.4,
-                              'o2':0.3,
-                              'o4':0.3,
-                              'ch4': 0.5,
-                              'no2': 1,
-                              'o3': 1,
-                              'h2o':0.3}
+        # the previous defaults (co2 0.4, o2 0.3, o4 0.3, ch4 0.5, h2o 0.3) were overwritten by all the callers
+        self.coef_abs_scat = {gas: 1. for gas in ('co2', 'o2', 'o4', 'ch4', 'no2', 'o3', 'h2o')}
 
 def _srf_supports(srf, wl):
     '''
@@ -447,24 +444,31 @@ def _srf_supports(srf, wl):
     return supports
 
 
-def _band_average(k, air_mass, vals, supports, max_elements=20_000_000):
+def _band_average(k, air_mass, vals, supports, max_elements=20_000_000, k2=None):
     '''
-    Band-averaged direct transmittance ``exp(-air_mass * k * val)`` for several amounts `val`.
+    Band-averaged direct transmittance ``exp(-air_mass * (k * val + k2 * val**2))`` for several amounts `val`.
 
     :param k: 1-D hyperspectral absorption coefficient (Nwl)
     :param air_mass: scalar air mass
     :param vals: 1-D array (Nvals) of gas amounts (or pressures)
     :param supports: output of `_srf_supports`
     :param max_elements: size limit of the temporary exp table (the values are processed in blocks)
+    :param k2: optional 1-D coefficient (Nwl) of a term in ``val**2``: absorption by collision pairs (O4), whose
+        optical thickness scales as the square of the pressure
     :return: array (Nbands, Nvals)
     '''
     vals = np.asarray(vals, dtype=float)
     out = np.empty((len(supports), vals.size))
     for b, (idx, w) in enumerate(supports):
         kb = -air_mass * k[idx]
+        k2b = None if k2 is None else -air_mass * np.asarray(k2)[idx]
         step = max(1, int(max_elements // max(idx.size, 1)))
         for v0 in range(0, vals.size, step):
-            out[b, v0:v0 + step] = w @ np.exp(np.outer(kb, vals[v0:v0 + step]))
+            v = vals[v0:v0 + step]
+            expo = np.outer(kb, v)
+            if k2b is not None:
+                expo += np.outer(k2b, v ** 2)
+            out[b, v0:v0 + step] = w @ np.exp(expo)
     return out
 
 
@@ -538,17 +542,19 @@ class GaseousTransmittance(Gases):
             vals = np.unique(np.concatenate([vals, 1.2 * vals]))
         return vals
 
-    def _band_table(self, k, vals, dim):
+    def _band_table(self, k, vals, dim, k2=None):
         '''
         Table of band-averaged transmittance for the amounts `vals`.
 
         :param k: hyperspectral absorption coefficient (on the LUT wavelengths)
         :param vals: 1-D array of amounts
         :param dim: name of the amount dimension of the result (e.g. ``'tc'``)
+        :param k2: optional coefficient of a term in ``vals**2`` (see `_band_average`)
         :return: DataArray ``Ttot`` with dimensions (dim, wl)
         '''
         supports, wl_bands = self._srf_data()
-        table = _band_average(np.asarray(k, dtype=float), float(self.air_mass_mean), vals, supports)
+        table = _band_average(np.asarray(k, dtype=float), float(self.air_mass_mean), vals, supports,
+                              k2=None if k2 is None else np.asarray(k2, dtype=float))
         return xr.DataArray(table.T, dims=(dim, 'wl'),
                             coords={dim: vals, 'wl': wl_bands}, name='Ttot')
 
@@ -560,15 +566,20 @@ class GaseousTransmittance(Gases):
         Compute direct transmittance for the background absorbing gases: :math:`CO,\\ CO_2,\\ O_2,\\ O_4`,
         for the surface pressure of the CAMS grid (rounded to 0.1 hPa).
 
+        The optical thicknesses of the gas LUT are given at 1000 hPa. Those of CO, CO2 and O2 scale as the pressure
+        P; that of O4 (absorption by O2-O2 collision pairs, proportional to the square of the O2 number density)
+        scales as P².
+
         :return: DataArray of the band transmittance with the dimensions of the pressure raster plus ``wl``
         '''
         gl = self.gas_lut
         pressure = self.pressure.round(1)
+        # optical thickness per hPa (CO, CO2, O2) and per hPa² (O4)
         self.ot_air = (gl.co + self.coef_abs_scat['co2'] * gl.co2 +
-                       self.coef_abs_scat['o2'] * gl.o2 +
-                       self.coef_abs_scat['o4'] * gl.o4) / 1000
+                       self.coef_abs_scat['o2'] * gl.o2) / 1000
+        self.ot_o4 = self.coef_abs_scat['o4'] * gl.o4 / 1000 ** 2
         vals = self._unique_values(pressure)
-        Tg_raster = self._band_table(self.ot_air.values, vals, 'pressure')
+        Tg_raster = self._band_table(self.ot_air.values, vals, 'pressure', k2=self.ot_o4.values)
         return Tg_raster.interp(pressure=pressure).drop_vars(['pressure'])
 
         # wl_ref = gl.wl
@@ -656,9 +667,9 @@ class GaseousTransmittance(Gases):
         ot_o3 = gas_lut.o3 * self.to3c
         ot_ch4 = gas_lut.ch4 * self.tch4c
         ot_no2 = gas_lut.no2 * self.tno2c
-        ot_air = (gas_lut.co + self.coef_abs_scat['co2'] * gas_lut.co2 +
-                  self.coef_abs_scat['o2'] * gas_lut.o2 +
-                  self.coef_abs_scat['o4'] * gas_lut.o4) * self.pressure / 1000
+        ot_air = ((gas_lut.co + self.coef_abs_scat['co2'] * gas_lut.co2 +
+                   self.coef_abs_scat['o2'] * gas_lut.o2) * self.pressure / 1000 +
+                  self.coef_abs_scat['o4'] * gas_lut.o4 * (self.pressure / 1000) ** 2)   # O4: P²
         self.abs_gas_opt_thick = ot_ch4 + ot_no2 + ot_o3 + ot_air
 
     def get_gaseous_transmittance(self,

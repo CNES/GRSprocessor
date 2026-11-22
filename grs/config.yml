@@ -44,6 +44,10 @@ settings:
   # transmittances; validated with OSOAA in radcalnet_oc) or 'linear' (whole path reflectance times P / 1013.2 hPa,
   # GRSprocessor <= 3.1.x)
   pressure_scaling: 'rayleigh'
+  # upward transmittance of the water-leaving radiance (surface to TOA): 'lut' (OSOAA transmittance of the upward
+  # radiance, grs/data/lut/transmittance/upward_radiance_transmittance_v3.nc, function of the viewing angle, AOT and
+  # model) or 'exponent' (irradiance transmittance at the viewing angle to the power 1.05, GRSprocessor <= 3.1.x)
+  upward_transmittance: 'lut'
   # isotropic Cox-Munk wave slope probability P_slope in the spectral normalisation of the sunglint
   # (Kernel.p_slope; also Process.execute(p_slope=...)). false: P_slope = 1, the sunglint only scales with
   # the Fresnel reflectance. true is for development: the formula is not validated (azimuth convention)

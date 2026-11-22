@@ -772,6 +772,20 @@ class TestBandAverage:
             np.zeros((1, 3)),
         )
 
+    def test_quadratic_term(self):
+        # exp(-M (k v + k2 v²)) averaged with the weights of the band (O4: optical thickness in P²)
+        k = np.array([0.1, 0.2])
+        k2 = np.array([0.05, 0.01])
+        vals = np.array([0.5, 1.0, 2.0])
+        supports = [(np.array([0, 1]), np.array([0.25, 0.75]))]
+        result = _band_average(k, 2.0, vals, supports, k2=k2)
+        expected = [0.25 * np.exp(-2 * (0.1 * v + 0.05 * v ** 2)) + 0.75 * np.exp(-2 * (0.2 * v + 0.01 * v ** 2))
+                    for v in vals]
+        np.testing.assert_allclose(result[0], expected, rtol=1e-12)
+        # zero k2: the linear result
+        np.testing.assert_allclose(_band_average(k, 2.0, vals, supports, k2=np.zeros(2)),
+                                   _band_average(k, 2.0, vals, supports), rtol=1e-12)
+
 def test_srf_data_initializes_cache():
     wl_ref = np.array([400., 500., 600., 700.])
     wl_bands = np.array([450., 650.])

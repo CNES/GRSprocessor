@@ -31,6 +31,28 @@ Dates are given for tagged releases only.
   2025-07-20, 3.9 g cm-2, AOT 0.30) Rrs(705) +0.15, Rrs(740) +0.16, Rrs(842) -0.40 x 1e-4 sr-1, AOT unchanged.
   Product attribute `gas_coupling`.
 
+- Upward transmittance of the water-leaving radiance from an OSOAA table (`settings: upward_transmittance`, default
+  `'lut'`): `Ttot_Lu` (model x aot_ref x wl x vza) of `data/lut/transmittance/upward_radiance_transmittance_v3.nc`
+  (74 kB, shipped with the package, built by `make_upward_radiance_transmittance.py` from the 2023 OSOAA LUT
+  `transmittance_upward_radiance.nc`; WASO, absent from it, by analogy with DESE), mixed over the aerosol models and
+  interpolated like `Ttot_Ed`. It replaces the undocumented `Ttot_Ed(vza) ** 1.05` (v2.1.3), which was 0.9 % too high
+  at 400 nm for aot_ref 0.1 (best exponent 1.02-1.14 with wl, AOT and model). `'exponent'` gives the previous results.
+  AAOT, 170 matchups: Rrs +0.67 % at 443 nm (median; 5-95 %: +0.41 to +0.83), +0.40 % at 560, +0.13 % at 865.
+  Product attributes `upward_transmittance` and `pressure_scaling` (not recorded before).
+
+### Fixed
+- O4 absorption scaled as the square of the pressure (`GaseousTransmittance.Tgas_background`): the absorption by
+  O2-O2 collision pairs is proportional to the square of the O2 number density, but the O4 optical thickness of the gas
+  LUT (given at 1000 hPa) was scaled as P like CO, CO2 and O2. `_band_average` takes an optional coefficient of a term
+  in P² (`k2`). Negligible at sea level (+1.3 % of the O4 optical thickness at 1013 hPa), -10 % at ~900 hPa (lake at
+  ~900 m): ~0.06 % of the TOA signal in B3.
+
+### Changed
+- `Gases.coef_abs_scat` defaults to 1 for all the gases (direct beam), the factors used for the correction of the
+  whole TOA signal. The previous defaults (co2 0.4, o2 0.3, o4 0.3, ch4 0.5, h2o 0.3) were overwritten by both callers
+  (`Process.execute` set all to 1, the kernel sets its h2o/ch4 factors): the products do not change. The loop that set
+  them to 1 in `Process.execute` is removed.
+
 ## [Unreleased] - 3.1.1
 
 ### Added

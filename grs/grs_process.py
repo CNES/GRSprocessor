@@ -636,10 +636,7 @@ class Process:
         ####################################
         logging.info('compute gaseous transmittance from cams data')
         try:
-            gas_trans = utils.GaseousTransmittance(prod, cams)
-            gases = ['co2', 'o2', 'o4', 'ch4', 'no2', 'o3', 'h2o']
-            for gas in gases:
-                gas_trans.coef_abs_scat[gas] = 1
+            gas_trans = utils.GaseousTransmittance(prod, cams)   # coef_abs_scat 1 for all the gases (direct beam)
             Tg_raster = gas_trans.get_gaseous_transmittance(gases=['o3', 'no2'])
         except Exception as exc:
             raise GRS_IO_Exception(cams_file, exc)
@@ -947,6 +944,8 @@ class Process:
         l2_prod = l2_prod.set_coords('central_wavelength')
         prod.raster.attrs['opac_model'] = opac_model
         prod.raster.attrs['gas_coupling'] = kernel.gas_coupling
+        prod.raster.attrs['pressure_scaling'] = kernel.pressure_scaling
+        prod.raster.attrs['upward_transmittance'] = kernel.upward_transmittance
         # wave slope probability of the sunglint normalisation: 'cox_munk_iso' or 'off' (P_slope = 1)
         prod.raster.attrs['p_slope'] = 'cox_munk_iso' if kernel.use_p_slope else 'off'
         # device on which OmniCloudMask ran ('cpu' or 'cuda'): same mask in fp32
