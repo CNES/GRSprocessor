@@ -18,7 +18,7 @@ on:
 
 
 env:
-  DOCKER_IMAGE_NAME : "grs"
+  DOCKER_IMAGE_NAME : "grsprocessor"
 
 jobs:
 # =============================================================================
@@ -56,9 +56,9 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-            # Le checkout d'un tag laisse le dépôt en detached HEAD : on ne peut
-            # pas y "git push" directement. On bascule donc sur main (branche
-            # depuis laquelle les tags sont coupés) avant de committer le badge.
+            # Checking out a tag leaves the repo in detached HEAD: we cannot
+            # "git push" directly from there. So we switch to main (the branch
+            # tags are cut from) before committing the badge.
             git fetch origin main
             git checkout -B main origin/main
 
@@ -120,7 +120,7 @@ jobs:
 
       - name: Upload test results
         uses: actions/upload-artifact@v4
-        if: always()   # Upload même si les tests échouent
+        if: always()   # Upload even if the tests failed
         with:
           name: test-reports
           path : |
@@ -129,10 +129,10 @@ jobs:
             cov_html/
           retention-days: 1
 
-# Publication sur PyPI : workflow pypi.yml (trusted publishing, tags v*)
+# Published on PyPI by the pypi.yml workflow (trusted publishing, v* tags)
 
 # =============================================================================
-# package — Build & Publication sur Docker Hub
+# package — Build & Publish to Docker Hub
 # =============================================================================
   podman-build:
     needs: python-tests
@@ -158,27 +158,29 @@ jobs:
             echo "Tag : $GITHUB_REF_NAME"
             export VERSION_GRS=${GITHUB_REF_NAME};
           fi
-          # TEMPORARY: force la version 2.1.9 sur feature/dev-ci pour republier
-          # l'image cassée guillaumeeb/grs:2.1.9 (fix packaging grs.data.auxiliary)
-          # sans toucher au tag git v2.1.9. A retirer une fois l'image republiée.
-          if [ "$GITHUB_REF_NAME" = "feature/dev-ci" ]; then
-            export VERSION_GRS=2.1.9;
-          fi
           echo "Version GRS -> ${VERSION_GRS}"
           echo "VERSION_GRS=${VERSION_GRS}" >> "$GITHUB_ENV"
+
+          # Docker Hub tag: the precise version on main (branch or tag), "dev" on every
+          # other branch, so the CWL (grsprocessor.cwl) can pin a real published image.
+          if [ "$GITHUB_REF_NAME" = "main" ] || [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            export DOCKER_TAG=${VERSION_GRS};
+          else
+            export DOCKER_TAG=dev;
+          fi
+          echo "Docker tag -> ${DOCKER_TAG}"
+          echo "DOCKER_TAG=${DOCKER_TAG}" >> "$GITHUB_ENV"
 
           podman build \
             --network=host \
             --build-arg IMAGE_SOURCE="" \
             --build-arg no_proxy=cnes.fr \
             --file Dockerfile-github \
-            --tag "${DOCKER_IMAGE_NAME}:${VERSION_GRS}" \
-            --tag "${DOCKER_IMAGE_NAME}:latest"
+            --tag "${DOCKER_IMAGE_NAME}:${DOCKER_TAG}"
           echo "Build terminé"
 
       - name: Publication des images sur Docker Hub
-        # TEMPORARY: autorise aussi feature/dev-ci (voir commentaire ci-dessus). A retirer ensuite.
-        if: github.ref_type == 'tag' || github.ref == 'refs/heads/feature/dev-ci'
+        if: github.event_name == 'push'
         run: |
           echo "On se loggue à docker.io"
           echo "${{ secrets.DOCKERHUB_TOKEN }}" | podman login docker.io \
@@ -186,16 +188,11 @@ jobs:
               --password-stdin
 
           echo "Tag de l'image pour docker.io"
-          echo "podman tag ${DOCKER_IMAGE_NAME}:${VERSION_GRS} docker.io/${{ secrets.DOCKERHUB_LOGIN }}/${DOCKER_IMAGE_NAME}:${VERSION_GRS}"
+          podman tag ${DOCKER_IMAGE_NAME}:${DOCKER_TAG} docker.io/${{ secrets.DOCKERHUB_LOGIN }}/${DOCKER_IMAGE_NAME}:${DOCKER_TAG}
 
-          podman tag ${DOCKER_IMAGE_NAME}:${VERSION_GRS} docker.io/${{ secrets.DOCKERHUB_LOGIN }}/${DOCKER_IMAGE_NAME}:${VERSION_GRS}
-          podman tag ${DOCKER_IMAGE_NAME}:latest docker.io/${{ secrets.DOCKERHUB_LOGIN }}/${DOCKER_IMAGE_NAME}:latest
-
-          echo "Publication vers docker.io de ${DOCKER_IMAGE_NAME}:${VERSION_GRS}"
-          podman push docker.io/${{ secrets.DOCKERHUB_LOGIN }}/${DOCKER_IMAGE_NAME}:${VERSION_GRS}
-          echo "Publication vers docker.io de ${DOCKER_IMAGE_NAME}:latest"
-          podman push docker.io/${{ secrets.DOCKERHUB_LOGIN }}/${DOCKER_IMAGE_NAME}:latest
-          echo "Images publiées"
+          echo "Publication vers docker.io de ${DOCKER_IMAGE_NAME}:${DOCKER_TAG}"
+          podman push docker.io/${{ secrets.DOCKERHUB_LOGIN }}/${DOCKER_IMAGE_NAME}:${DOCKER_TAG}
+          echo "Image publiée"
 
 
 # =============================================================================

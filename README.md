@@ -3,7 +3,7 @@
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/license/Apache-2.0)
 [![GRSprocessor](https://github.com/CNES/GRSProcessor/actions/workflows/main.yml/badge.svg)](https://github.com/CNES/GRSprocessor/actions)
 [![Coverage](badges/coverage.svg)]()
-[![Docker Image Version](https://img.shields.io/docker/v/guillaumeeb/grs/2.1.9)](https://hub.docker.com/r/guillaumeeb/grs)
+[![Docker Image Version](https://img.shields.io/docker/v/cnes/grsprocessor)](https://hub.docker.com/r/cnes/grsprocessor)
 [![PyPI](https://img.shields.io/pypi/v/GRSProcessor)](https://pypi.org/project/GRSprocessor/)
 
 ## GRSprocessor (Glint Removal for Sentinel-2-like sensors)
@@ -282,7 +282,8 @@ GitLab instance for HPC-based validation. Two independent pipelines run on every
    tests (`grs/tests/unit/`) with coverage, and writes a summary of the tests and of the coverage
    in the job page. On a tag, it also regenerates and commits the coverage badge on `main`.
 2. `podman-build` (needs `python-tests`) — builds the Docker image (`Dockerfile-github`, Ubuntu 24.04,
-   Python 3.12); on a tag, it also pushes `guillaumeeb/grs:<tag>` and `:latest` to Docker Hub.
+   Python 3.12); on every push, it also publishes it to Docker Hub as `cnes/grsprocessor:dev`, except
+   on `main` (branch or tag) where it publishes `cnes/grsprocessor:<version>` instead.
 3. `lint` (pull requests and tags, needs `podman-build`) — runs `ruff` and `mypy` and
    uploads their reports as artifacts (non-blocking).
 
