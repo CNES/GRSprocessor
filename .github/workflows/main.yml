@@ -188,10 +188,10 @@ jobs:
               --password-stdin
 
           echo "Tag de l'image pour docker.io"
-          podman tag ${DOCKER_IMAGE_NAME}:${DOCKER_TAG} docker.io/${{ secrets.DOCKERHUB_LOGIN }}/${DOCKER_IMAGE_NAME}:${DOCKER_TAG}
+          podman tag ${DOCKER_IMAGE_NAME}:${DOCKER_TAG} docker.io/cnes/${DOCKER_IMAGE_NAME}:${DOCKER_TAG}
 
           echo "Publication vers docker.io de ${DOCKER_IMAGE_NAME}:${DOCKER_TAG}"
-          podman push docker.io/${{ secrets.DOCKERHUB_LOGIN }}/${DOCKER_IMAGE_NAME}:${DOCKER_TAG}
+          podman push docker.io/cnes/${DOCKER_IMAGE_NAME}:${DOCKER_TAG}
           echo "Image publiée"
 
 
