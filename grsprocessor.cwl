@@ -33,37 +33,23 @@ $graph:
       type: ["null", string]
       doc: Path (key) of the DEM geotiff file within bucket_name (already subset for the S2 tile)
   steps:
-    retrieve_input:
-      run: '#download_dir_from_s3'
+    retrieve_all:
+      run: '#retrieve_all'
       in:
         bucket_name: bucket_name
-        file_path: input_file
+        input_file: input_file
+        cams_file: cams_file
+        dem_file: dem_file
       out:
-        [data]
-    retrieve_cams:
-      run: '#download_file_from_s3'
-      when: $(inputs.file_path !== null)
-      in:
-        bucket_name: bucket_name
-        file_path: cams_file
-      out:
-        [data]
-    retrieve_dem:
-      run: '#download_file_from_s3'
-      when: $(inputs.file_path !== null)
-      in:
-        bucket_name: bucket_name
-        file_path: dem_file
-      out:
-        [data]
+        [input_data, cams_data, dem_data]
     bench_run:
       run: '#bench_chain'
       in:
-        input_file: retrieve_input/data
-        cams_file: retrieve_cams/data
+        input_file: retrieve_all/input_data
+        cams_file: retrieve_all/cams_data
         resolution: resolution
         no_clobber: no_clobber
-        dem_file: retrieve_dem/data
+        dem_file: retrieve_all/dem_data
       out:
         [nc]
   outputs:
@@ -72,49 +58,20 @@ $graph:
       outputSource: bench_run/nc
 
 - class: CommandLineTool
-  id: download_file_from_s3
+  id: retrieve_all
   doc: |
-    Download a single object from bucket_name/file_path as a staged local File.
-  baseCommand: download_from_s3
-  arguments: ["--out", $(runtime.outdir)/staged]
+    Download input_file (SAFE prefix, as a Directory) and the optional cams_file/dem_file
+    (single objects, as Files) from bucket_name in a single container invocation.
+  baseCommand: ["/bin/sh", "-c"]
+  arguments:
+    - position: 1
+      valueFrom: >
+        $('mkdir -p "' + runtime.outdir + '/input" "' + runtime.outdir + '/cams" "' + runtime.outdir + '/dem" && download_from_s3 --bucket "' + inputs.bucket_name + '" --path "' + (inputs.input_file.endsWith("/") ? inputs.input_file : inputs.input_file + "/") + '" --out "' + runtime.outdir + '/input"' + (inputs.cams_file ? ' && download_from_s3 --bucket "' + inputs.bucket_name + '" --path "' + inputs.cams_file + '" --out "' + runtime.outdir + '/cams"' : '') + (inputs.dem_file ? ' && download_from_s3 --bucket "' + inputs.bucket_name + '" --path "' + inputs.dem_file + '" --out "' + runtime.outdir + '/dem"' : ''))
   hints:
     DockerRequirement:
       dockerPull: artifactory.cnes.fr/platform-incub-docker-prod-local/cwl-processing/cwl_helpers:v1.3.3
     ResourceRequirement:
-      ramMin: 200
-  requirements:
-    NetworkAccess:
-      networkAccess: true
-    ToolTimeLimit:
-      timelimit: 3600
-  inputs:
-    bucket_name:
-      type: string
-      inputBinding:
-        prefix: "--bucket"
-        position: 1
-    file_path:
-      type: string
-      inputBinding:
-        prefix: "--path"
-        position: 2
-  outputs:
-    data:
-      type: File
-      outputBinding:
-        glob: $(runtime.outdir)/staged/*
-
-- class: CommandLineTool
-  id: download_dir_from_s3
-  doc: |
-    Download an S3 prefix (directory) from bucket_name/file_path as a staged local Directory.
-    baseCommand: download_from_s3
-  arguments: ["--out", $(runtime.outdir)/staged]
-  hints:
-    DockerRequirement:
-      dockerPull: artifactory.cnes.fr/platform-incub-docker-prod-local/cwl-processing/cwl_helpers:v1.3.3
-    ResourceRequirement:
-      ramMin: 200
+      ramMax: 4000
   requirements:
     NetworkAccess:
       networkAccess: true
@@ -124,36 +81,56 @@ $graph:
   inputs:
     bucket_name:
       type: string
-      inputBinding:
-        prefix: "--bucket"
-        position: 1
-    file_path:
+    input_file:
       type: string
-      doc: Bucket-relative prefix. A trailing "/" is required for directory downloads and is added automatically if missing.
-      inputBinding:
-        prefix: "--path"
-        position: 2
-        valueFrom: '$(self.endsWith("/") ? self : self + "/")'
+      doc: Bucket-relative prefix of the SAFE product. A trailing "/" is added automatically if missing.
+    cams_file:
+      type: ["null", string]
+    dem_file:
+      type: ["null", string]
   outputs:
-    data:
+    input_data:
       type: Directory
       outputBinding:
-        glob: $(runtime.outdir)/staged/
+        glob: $(runtime.outdir)/input
+    cams_data:
+      type: ["null", File]
+      outputBinding:
+        glob: $(runtime.outdir)/cams/*
+    dem_data:
+      type: ["null", File]
+      outputBinding:
+        glob: $(runtime.outdir)/dem/*
 
 - class: CommandLineTool
   id: bench_chain
+  doc: |
+    GRS defaults to processor.ncpu: 8 dask threads, sized for ~10 GB RAM (plus margin) and 8 reserved
+    cores; the Antflow test nodes only have ~3.8 CPU / 11 Gi, so GRS_CONFIG lowers ncpu to fit the
+    reduced core reservation below, trading processing time for peak memory.
   baseCommand: "grs"
   arguments: ["--odir", $(runtime.outdir)]
   hints:
     DockerRequirement:
-      dockerPull: guillaumeeb/grs:2.1.9
+      dockerPull: cnes/grsprocessor:dev
     ResourceRequirement:
+      coresMin: 1
+      coresMax: 2
       ramMax: 10000
   requirements:
     NetworkAccess:
       networkAccess: true
     ToolTimeLimit:
       timelimit: 43200
+    InitialWorkDirRequirement:
+      listing:
+        - entryname: grs_config.yml
+          entry: |
+            processor:
+              ncpu: 2
+    EnvVarRequirement:
+      envDef:
+        GRS_CONFIG: $(runtime.outdir)/grs_config.yml
   inputs:
     input_file:
       type: Directory

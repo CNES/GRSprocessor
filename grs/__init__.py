@@ -120,21 +120,83 @@ Version history
 2.2.0:
     - version with CI for CNES operation
 
-2.2.1:
-    - fix import of s2cloudless dependency
+3.0.0:
+    - merge of the scientific developments (major update for rugosity and aerosol retrievals,
+      refinement of the aerosol retrieval algorithm; developed as 2.2.0 and 2.2.1, not released)
+      with the CI from v2.1.9
 
+3.1.0:
+    - new masking procedure including OmniCloudMask
+    - export in 'zarr' with pyramids
+    - fixed weighting of the AOT smoothing, windows scaled with the retrieval blocks
+    - configuration read at run time (grs_config), look-up tables downloaded from Zenodo
+    - settings of the aerosol retrieval in the configuration (aerosol section), blocks of 15 km
+      by default (validated with AERONET-OC)
+    - CAMS archive in a YYYY/MM/DD tree
+    - lower memory use and faster processing; unit tests
+    - PyPI package GRSprocessor
+
+3.1.1:
+    - cloud screening with OmniCloudMask only (s2cloudless removed): only the clear-sky water pixels
+      (OmniCloudMask class 0) are processed
+    - images without water (less than min_water_area, 1 km²) not processed: marker file
+      <name>_no_water.txt instead of the product, skipped by --no_clobber
+    - faster processing, same products: CAMS NetCDF3 files read by memory map, LUT window around the
+      image angles, aerosol retrieval loops in numpy
+    - lower memory of the final processing (float32 blocks), one numba thread per block, thread-safe
+      numba layer
 '''
 
 __package__ = 'grs'
-__version__ = '2.2.1'
+__version__ = '3.1.1'
 
 
-from .acutils import Aerosol, Misc, Rasterization
-from .cams import CamsProduct
-from .auxdata import SensorData, AuxData
-from .product import Product
-from .output import L2aProduct
-from .mask import Masking
-from .grs_process import Process
+import importlib
+import os
+from typing import TYPE_CHECKING
+
+# the numba kernels (parallel=True) are called from several dask threads at once: numba's fallback
+# ``workqueue`` threading layer aborts the process on concurrent calls ("Concurrent access has been
+# detected"), so ask for a thread-safe layer (tbb, else OpenMP). A layer set by the user is kept. Must be
+# set before numba compiles its first parallel kernel.
+os.environ.setdefault('NUMBA_THREADING_LAYER', 'threadsafe')
+
+# public classes and the submodule defining them; a submodule is imported the first time one of its classes
+# is accessed (``grs.Process``, ``from grs import Masking``), so ``import grs`` and ``grs -v`` do not load
+# the heavy dependencies (torch, LightGBM, eoreader, rasterio...)
+_LAZY = {
+    'Aerosol': 'utils', 'Misc': 'utils', 'Rasterization': 'utils', 'GaseousTransmittance': 'utils',
+    'AuxData': 'utils',
+    'CamsProduct': 'cams',
+    'Product': 'product',
+    'L2aProduct': 'output',
+    'Masking': 'mask',
+    'Kernel': 'grs_kernel',
+    'Process': 'grs_process',
+}
+
+__all__ = list(_LAZY)
+
+# static imports for type checkers / IDEs only (never executed), as they cannot follow the lazy ``__getattr__``
+if TYPE_CHECKING:
+    from .utils import Aerosol, Misc, Rasterization, GaseousTransmittance, AuxData
+    from .cams import CamsProduct
+    from .product import Product
+    from .output import L2aProduct
+    from .mask import Masking
+    from .grs_kernel import Kernel
+    from .grs_process import Process
+
+
+def __getattr__(name):
+    if name in _LAZY:
+        value = getattr(importlib.import_module('.' + _LAZY[name], __name__), name)
+        globals()[name] = value  # cached: next access does not go through __getattr__
+        return value
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
+
+
+def __dir__():
+    return sorted(list(globals()) + __all__)
 
 

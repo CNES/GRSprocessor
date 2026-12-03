@@ -18,7 +18,7 @@ on:
 
 
 env:
-  DOCKER_IMAGE_NAME : "grs"
+  DOCKER_IMAGE_NAME : "grsprocessor"
 
 jobs:
 # =============================================================================
@@ -29,17 +29,11 @@ jobs:
    steps:
       - uses: actions/checkout@v4
         with:
-          lfs: true
           fetch-depth: 1
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-
-      - name: Install the gdal package
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gdal-bin libgdal-dev
+          python-version: "3.12"
 
       - name: Install dependencies and run tests
         run: |
@@ -47,18 +41,14 @@ jobs:
           python -m venv python_env
           . python_env/bin/activate
           python -m pip install --upgrade pip
-          GDAL_VERSION=$(gdal-config --version)
-          echo "GDAL system version: $GDAL_VERSION"
 
-          echo "Installing dependencies via pip"
-          python -m pip install GDAL==$GDAL_VERSION
+          echo "Installation des dépendances via pip"
           python -m pip install -r requirements.txt --no-cache-dir --force-reinstall
           python -m pip install pytest pytest-cov
-          python -m pip install -U datashader # requirements.txt's version is no longer compatible with dask
-
-          echo "Running tests in grs/tests/integration_tests/"
-          python -m pytest --tb=short -vv -s -x grs/tests/integration_tests/ --cov=grs --cov-report=html:cov_html --cov-report=xml:coverage.xml --junitxml=test-results.xml
-
+                           
+          echo "Lancement des tests du répertoire grs/tests/unit/"
+          python -m pytest --tb=short -vv -s -x grs/tests/unit/ --cov=grs --cov-report=html:cov_html --cov-report=xml:coverage.xml --junitxml=test-results.xml
+          
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             echo "Generating the coverage badge"
             python -m pip install genbadge[coverage]
@@ -66,7 +56,7 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-            # Checking out a tag leaves the repo in detached HEAD: we can't
+            # Checking out a tag leaves the repo in detached HEAD: we cannot
             # "git push" directly from there. So we switch to main (the branch
             # tags are cut from) before committing the badge.
             git fetch origin main
@@ -83,10 +73,54 @@ jobs:
             fi
           fi
 
+      - name: Résumé des tests et de la couverture
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+
+          summary = []
+
+          try:
+              root = ET.parse('test-results.xml').getroot()
+              suite = root.find('testsuite') if root.tag == 'testsuites' else root
+              tests = int(suite.get('tests', 0))
+              failures = int(suite.get('failures', 0))
+              errors = int(suite.get('errors', 0))
+              skipped = int(suite.get('skipped', 0))
+              passed = tests - failures - errors - skipped
+              time = float(suite.get('time', 0))
+              summary += [
+                  '## Tests unitaires',
+                  '',
+                  '| Total | Réussis | Échoués | Erreurs | Ignorés | Durée |',
+                  '|---|---|---|---|---|---|',
+                  f'| {tests} | {passed} | {failures} | {errors} | {skipped} | {time:.1f}s |',
+              ]
+          except (FileNotFoundError, ET.ParseError):
+              summary += ['## Tests unitaires', '', '_pas de résultats (test-results.xml manquant)_']
+
+          try:
+              root = ET.parse('coverage.xml').getroot()
+              line_rate = float(root.get('line-rate', 0)) * 100
+              summary += [
+                  '',
+                  '## Couverture',
+                  '',
+                  f"**{line_rate:.1f}%** des lignes couvertes "
+                  f"({root.get('lines-covered')}/{root.get('lines-valid')})",
+              ]
+          except (FileNotFoundError, ET.ParseError):
+              summary += ['', '## Couverture', '', '_pas de rapport (coverage.xml manquant)_']
+
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
+              f.write('\n'.join(summary) + '\n')
+          PY
+
       - name: Upload test results
         uses: actions/upload-artifact@v4
-        if: false
-        #if: always()   # Upload even if tests fail
+        if: always()   # Upload even if the tests failed
         with:
           name: test-reports
           path : |
@@ -95,30 +129,7 @@ jobs:
             cov_html/
           retention-days: 1
 
-# =============================================================================
-# package — Publish to PyPI
-# =============================================================================
-  pypi:
-    needs: python-tests
-    if: github.ref_type == 'tag'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name : Build
-        run: |
-          python -m pip install --upgrade pip
-          pip install build
-          python -m build
-
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          password: ${{ secrets.PYPI_TOKEN }}
+# Published on PyPI by the pypi.yml workflow (trusted publishing, v* tags)
 
 # =============================================================================
 # package — Build & Publish to Docker Hub
@@ -128,10 +139,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Free disk space
+        # omnicloudmask (torch) pushed the image build over the runner's default free space
+        # ("no space left on device" while podman commits the layer): the GitHub-hosted ubuntu
+        # runner ships several GB of preinstalled toolchains we don't use (.NET, Android, Haskell,
+        # Swift) and ~20-30 GB of unused container images; remove them first to get headroom back.
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/powershell /usr/local/share/chromium /usr/share/swift
+          sudo docker image prune --all --force
+          df -h /
+
       - name: Build image
         run: |
           echo "DOCKER_IMAGE_NAME=${DOCKER_IMAGE_NAME}"
-          export VERSION_GRS=$(grep version pyproject.toml | cut -d '"' -f 2)
+          export VERSION_GRS=$(python3 -c "import ast, pathlib; t = pathlib.Path('grs/__init__.py').read_text(); print(next(n.value.value for n in ast.parse(t).body if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == '__version__'))")
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
             echo "Tag : $GITHUB_REF_NAME"
             export VERSION_GRS=${GITHUB_REF_NAME};
@@ -139,54 +161,38 @@ jobs:
           echo "Version GRS -> ${VERSION_GRS}"
           echo "VERSION_GRS=${VERSION_GRS}" >> "$GITHUB_ENV"
 
+          # Docker Hub tag: the precise version on main (branch or tag), "dev" on every
+          # other branch, so the CWL (grsprocessor.cwl) can pin a real published image.
+          if [ "$GITHUB_REF_NAME" = "main" ] || [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            export DOCKER_TAG=${VERSION_GRS};
+          else
+            export DOCKER_TAG=dev;
+          fi
+          echo "Docker tag -> ${DOCKER_TAG}"
+          echo "DOCKER_TAG=${DOCKER_TAG}" >> "$GITHUB_ENV"
+
           podman build \
             --network=host \
             --build-arg IMAGE_SOURCE="" \
             --build-arg no_proxy=cnes.fr \
             --file Dockerfile-github \
-            --tag "${DOCKER_IMAGE_NAME}:${VERSION_GRS}" \
-            --tag "${DOCKER_IMAGE_NAME}:latest"
-          echo "Build complete"
+            --tag "${DOCKER_IMAGE_NAME}:${DOCKER_TAG}"
+          echo "Build terminé"
 
-      - name: Publish version tag + latest to Docker Hub (release)
-        if: github.ref_type == 'tag'
+      - name: Publication des images sur Docker Hub
+        if: github.event_name == 'push'
         run: |
           echo "Logging in to docker.io"
           echo "${{ secrets.DOCKERHUB_TOKEN }}" | podman login docker.io \
               -u "${{ secrets.DOCKERHUB_LOGIN }}" \
               --password-stdin
 
-          podman tag ${DOCKER_IMAGE_NAME}:${VERSION_GRS} docker.io/cnes/${DOCKER_IMAGE_NAME}:${VERSION_GRS}
-          podman tag ${DOCKER_IMAGE_NAME}:latest docker.io/cnes/${DOCKER_IMAGE_NAME}:latest
+          echo "Tag de l'image pour docker.io"
+          podman tag ${DOCKER_IMAGE_NAME}:${DOCKER_TAG} docker.io/cnes/${DOCKER_IMAGE_NAME}:${DOCKER_TAG}
 
-          echo "Publishing ${DOCKER_IMAGE_NAME}:${VERSION_GRS} to docker.io"
-          podman push docker.io/cnes/${DOCKER_IMAGE_NAME}:${VERSION_GRS}
-          echo "Publishing ${DOCKER_IMAGE_NAME}:latest to docker.io"
-          podman push docker.io/cnes/${DOCKER_IMAGE_NAME}:latest
-
-      - name: Publish dev image to Docker Hub (develop)
-        if: github.event_name == 'push' && github.ref_name == 'develop'
-        run: |
-          echo "Logging in to docker.io"
-          echo "${{ secrets.DOCKERHUB_TOKEN }}" | podman login docker.io \
-              -u "${{ secrets.DOCKERHUB_LOGIN }}" \
-              --password-stdin
-
-          podman tag ${DOCKER_IMAGE_NAME}:${VERSION_GRS} docker.io/${{ secrets.DOCKERHUB_LOGIN }}/${DOCKER_IMAGE_NAME}:dev
-          echo "Publishing ${DOCKER_IMAGE_NAME}:dev to docker.io"
-          podman push docker.io/${{ secrets.DOCKERHUB_LOGIN }}/${DOCKER_IMAGE_NAME}:dev
-
-      - name: Publish dev image to Docker Hub (hotfix)
-        if: github.event_name == 'push' && startsWith(github.ref_name, 'hotfix/')
-        run: |
-          echo "Logging in to docker.io"
-          echo "${{ secrets.DOCKERHUB_TOKEN }}" | podman login docker.io \
-              -u "${{ secrets.DOCKERHUB_LOGIN }}" \
-              --password-stdin
-
-          podman tag ${DOCKER_IMAGE_NAME}:${VERSION_GRS} docker.io/${{ secrets.DOCKERHUB_LOGIN }}/${DOCKER_IMAGE_NAME}:dev
-          echo "Publishing ${DOCKER_IMAGE_NAME}:dev to docker.io"
-          podman push docker.io/${{ secrets.DOCKERHUB_LOGIN }}/${DOCKER_IMAGE_NAME}:dev
+          echo "Publication vers docker.io de ${DOCKER_IMAGE_NAME}:${DOCKER_TAG}"
+          podman push docker.io/cnes/${DOCKER_IMAGE_NAME}:${DOCKER_TAG}
+          echo "Image publiée"
 
 
 # =============================================================================
@@ -202,7 +208,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
       - name : Install ruff and mypy
         run: pip install ruff mypy
