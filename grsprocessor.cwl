@@ -71,10 +71,7 @@ $graph:
     DockerRequirement:
       dockerPull: artifactory.cnes.fr/platform-incub-docker-prod-local/cwl-processing/cwl_helpers:v1.3.3
     ResourceRequirement:
-      coresMin: 0.25
-      coresMax: 0.35
-      ramMin: 100
-      ramMax: 110
+      ramMax: 4000
   requirements:
     NetworkAccess:
       networkAccess: true
@@ -107,21 +104,33 @@ $graph:
 
 - class: CommandLineTool
   id: bench_chain
+  doc: |
+    GRS defaults to processor.ncpu: 8 dask threads, sized for ~10 GB RAM (plus margin) and 8 reserved
+    cores; the Antflow test nodes only have ~3.8 CPU / 11 Gi, so GRS_CONFIG lowers ncpu to fit the
+    reduced core reservation below, trading processing time for peak memory.
   baseCommand: "grs"
   arguments: ["--odir", $(runtime.outdir)]
   hints:
     DockerRequirement:
       dockerPull: cnes/grsprocessor:dev
     ResourceRequirement:
-      coresMin: 0.16
-      coresMax: 0.23
-      ramMin: 100
-      ramMax: 300
+      coresMin: 1
+      coresMax: 2
+      ramMax: 10000
   requirements:
     NetworkAccess:
       networkAccess: true
     ToolTimeLimit:
       timelimit: 43200
+    InitialWorkDirRequirement:
+      listing:
+        - entryname: grs_config.yml
+          entry: |
+            processor:
+              ncpu: 2
+    EnvVarRequirement:
+      envDef:
+        GRS_CONFIG: $(runtime.outdir)/grs_config.yml
   inputs:
     input_file:
       type: Directory
