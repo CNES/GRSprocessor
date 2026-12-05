@@ -9,6 +9,12 @@ Dates are given for tagged releases only.
 ## [Unreleased] - 3.1.1
 
 ### Added
+- Correction of the TOA radiance LUT for the curvature of the Earth (IPSS, Zhai and Hu 2022, JQSRT 282, 108132):
+  the plane-parallel OSOAA radiance `I` is multiplied by the ratio of the spherical to the plane-parallel single
+  scattering, a table on the grid of the TOA LUT shared by GRS and hGRS (`ipss_factor_opac_v3.nc`, angles at the
+  ground, built by RadiativeTransferCode-SOS `python/tools/grs_ipss_table.py` from the atmospheres of the OSOAA
+  runs). Effect on the path radiance: below 1 % up to a solar zenith angle of 75 deg, 1-2.5 % at 80 deg, 2-11 % at
+  85 deg, largest in the blue; transmittances and Ed stay plane-parallel. Configuration: `path: ipss_lut` and `settings: spherical_correction` (on by default); without the table file, a warning and the plane-parallel LUT.
 - Inputs and outputs on object storage (S3 or S3-compatible) or web servers (issue #11): the Level-1 product, the
   CAMS, DEM and SURFWATER files, the output (`--odir`, Zarr) and the configuration file (`GRS_CONFIG`) can be
   URLs (`s3://`, `https://`...), in `Process.execute` (`storage_options` argument), the `grs` command and
