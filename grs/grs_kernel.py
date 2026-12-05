@@ -703,11 +703,15 @@ class Kernel():
         # (refined LUT) does not read the file again.
         def radiance_windows():
             radiance = _lut_window(aero_lut.I, sza=sza_, vza=vza_, azi=azi_).load()
+            if 'ipss_factor' in aero_lut:
+                # curvature of the Earth (IPSS): plane-parallel radiance times the ratio of the spherical
+                # to the plane-parallel single scattering, on the same grid
+                radiance = radiance * _lut_window(aero_lut.ipss_factor, sza=sza_, vza=vza_, azi=azi_).load()
             return (radiance.isel(model=0).sel(aot_ref=0, method='nearest'),
                     (radiance * aerosol_combination).sum('model'))
 
         key = ('radiance_windows', float(aero_lut.wind), tuple(sorted(ang_resol.items())),
-               tuple(aerosol_combination.values.tolist()))
+               tuple(aerosol_combination.values.tolist()), 'ipss_factor' in aero_lut)
         rayleigh, mixed = self._cached(key, radiance_windows)
         Rray_ang = rayleigh.interp(sza=sza_, vza=vza_).interp(azi=azi_)
         Rdiff_ang = mixed.interp(sza=sza_, vza=vza_).interp(azi=azi_)

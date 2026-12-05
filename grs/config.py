@@ -144,6 +144,18 @@ def lut_path(name):
     return Path(paths['grsdata'], paths[LUT_KEYS[name]])
 
 
+def ipss_lut_path():
+    '''
+    Path of the IPSS factor table (curvature of the Earth) of the TOA LUT, or ``None`` when the
+    correction is switched off (``settings.spherical_correction``) or not configured.
+    '''
+    config = load_config()
+    name = config['path'].get('ipss_lut')
+    if not name or not config.get('settings', {}).get('spherical_correction', False):
+        return None
+    return Path(config['path']['grsdata'], name)
+
+
 def lut_status():
     '''Return the LUTs of the configuration in use as a list of ``(name, path, exists)``.'''
     return [(name, lut_path(name), lut_path(name).is_file()) for name in LUT_KEYS]
