@@ -37,7 +37,7 @@ exclude = ["grs.tests", "grs.tests.*"]
 # small data shipped with the package; the large LUTs (grs/data/lut/*.nc, grsdata) are not: they are
 # downloaded from Zenodo (grs.config.ensure_luts)
 [tool.setuptools.package-data]
-"grs" = ['config.yml', 'data/lut/gases/*.nc', 'data/lut/gases/*.csv', 'data/lut/transmittance/*.nc',
+"grs" = ['config.yml', 'data/lut/transmittance/*.nc',
          'data/auxiliary/*.txt']
 
 [tool.setuptools.exclude-package-data]

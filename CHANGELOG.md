@@ -8,6 +8,15 @@ Dates are given for tagged releases only.
 
 ## [3.2.0.dev0] - unreleased (branch `feature/abs_scat_coupling`, 2027 delivery)
 
+### Changed
+- Gaseous absorption tables and photon path-length coupling from the package `gasabs` (shared with radcalnet_oc and
+  hGRS; roadmap 2027, decision of 8 December 2026; branch `feature/gasabs`): `grs.gas_coupling` uses
+  `gasabs.path_length_transmittance` and `gasabs.GasCoupling` (`PathLengthCoupling` is its subclass with the
+  half-open windows of GRS; band transmittances bit for bit identical), and `Product` reads the gaseous LUT and the
+  water-vapour transmittance table from gasabs. `grs/data/lut/gases` removed (identical tables in gasabs). New
+  dependency gasabs 0.2 (release archive on GitHub until it is on PyPI). `utils.GaseousTransmittance` (band tables
+  on the CAMS grid, O4 scaled with the square of the pressure) is unchanged.
+
 ### Added
 - Pressure scaling of the Rayleigh scattering of the path reflectance (`settings: pressure_scaling` of the
   configuration, default `'rayleigh'`; branch `feature/rayleigh_pressure`): the LUTs are OSOAA runs with the Rayleigh

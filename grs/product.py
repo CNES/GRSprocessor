@@ -6,6 +6,7 @@ import os
 
 import numpy as np
 import xarray as xr
+import gasabs
 import datetime
 
 import logging
@@ -124,9 +125,10 @@ class Product():
 
         # pre-computed auxiliary data
         self.dirdata = config['path']['grsdata']
-        self.abs_gas_file = files('grs.data.lut.gases') / 'lut_abs_opt_thickness_normalized.nc'
+        # gaseous tables of the package gasabs (shared with radcalnet_oc and hGRS)
+        self.abs_gas_file = gasabs.GAS_LUT_FILE
         # self.lut_file = opj(self.dirdata, 'lut', 'opac_osoaa_lut_v2.nc')
-        self.water_vapor_transmittance_file = files('grs.data.lut.gases') / 'water_vapor_transmittance.nc'
+        self.water_vapor_transmittance_file = gasabs.WATER_VAPOR_TRANSMITTANCE_FILE
         self.load_auxiliary_data()
 
         # set retrieved parameter unit (Rrs or Lwn); is passed to fortran module
