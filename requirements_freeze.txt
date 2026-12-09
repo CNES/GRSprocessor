@@ -5,7 +5,7 @@ datashader==0.16.3
 docopt==0.6.2
 eoreader==0.21.4
 fiona==1.10.1
-geopandas==1.0.1
+geopandas==1.1.2
 GRSdriver==1.0.5
 holoviews==1.19.1
 matplotlib==3.8.0
