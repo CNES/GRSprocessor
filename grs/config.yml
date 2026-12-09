@@ -11,6 +11,9 @@ path:
   # LUT file names, in grsdata (download them with `grs_config --download`)
   toa_lut: 'toa_lut_opac_wind_v3.nc'
   trans_lut: 'transmittance_lut_opac_wind_v3.nc'
+  # optional: IPSS factor of the TOA radiance LUT (Earth curvature, settings: spherical_correction), on
+  # the grid of toa_lut; when the file is missing in grsdata, the LUT is used plane-parallel (warning)
+  ipss_lut: 'ipss_factor_opac_v3.nc'
   # root folder of the CAMS archive, used when no CAMS file is given to Process.execute: daily files
   # <cams>/YYYY/MM/DD/YYYY-MM-DD-cams-global-atmospheric-composition-forecasts[_<tile>].nc, the global
   # file of the day if it exists, else the file of the tile (downloaded from the ADS if needed)
@@ -39,6 +42,11 @@ settings:
   # (Kernel.p_slope; also Process.execute(p_slope=...)). false: P_slope = 1, the sunglint only scales with
   # the Fresnel reflectance. true is for development: the formula is not validated (azimuth convention)
   p_slope: false
+  # correction of the plane-parallel TOA radiance LUT for the curvature of the Earth (IPSS, Zhai and Hu
+  # 2022): I is multiplied by the ratio of the spherical to the plane-parallel single scattering
+  # (path.ipss_lut, angles at the ground). Below 1 % up to a solar zenith angle of 75 deg, 1-2.5 % at 80,
+  # 2-11 % at 85 (largest in the blue). The transmittances and Ed stay plane-parallel
+  spherical_correction: true
 
 # retrieval of the aerosol optical thickness (AOT), see the methods page of the documentation; the
 # parameters of the same name of Process.execute override them, aot_resolution also --aot_resolution

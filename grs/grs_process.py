@@ -263,6 +263,36 @@ def _glint_hybrid_aot(aot_ref_img, min_glint):
     return aot_ref_img.assign(aot_ref=aot_ref_img.aot_ref.where(~strong, hybrid)), aot_glint
 
 
+
+def _add_ipss_factor(aero_lut, path=None):
+    '''
+    Add the IPSS factor of the curvature of the Earth (variable ``ipss_factor``, dimensions model, aot_ref,
+    wl, sza, vza, azi; no wind) to the TOA LUT; the kernel multiplies the radiance windows by it.
+
+    :param aero_lut: TOA LUT, wavelengths in nm
+    :param path: factor table (default: :func:`grs.config.ipss_lut_path`)
+    :return: `aero_lut`, with ``ipss_factor`` if the correction is on and the table exists
+    '''
+    from .config import ipss_lut_path
+    path = ipss_lut_path() if path is None else path
+    if path is None:
+        return aero_lut
+    if not os.path.isfile(path):
+        logging.warning('IPSS table %s not found: TOA LUT used plane-parallel (no curvature correction)', path)
+        return aero_lut
+    fac = xr.open_dataset(path, engine=NETCDF_ENGINE)['ipss_factor']
+    fac['wl'] = fac['wl'] * 1000
+    for dim in fac.dims:
+        a, b = fac[dim].values, aero_lut[dim].values
+        same = a.shape == b.shape and (np.array_equal(a.astype(str), b.astype(str)) if dim == 'model'
+                                       else np.allclose(a, b))
+        if not same:
+            raise ValueError(f'IPSS table {path}: grid of {dim} differs from the TOA LUT')
+    aero_lut['ipss_factor'] = fac.assign_coords({d: aero_lut[d] for d in fac.dims})
+    logging.info('curvature of the Earth: IPSS factor %s', path)
+    return aero_lut
+
+
 class Process:
     '''
     Main GRS class.
@@ -623,6 +653,7 @@ class Process:
             raise GRS_IO_Exception(self.lut_file, exc)
         aero_lut['wl'] = aero_lut['wl'] * 1000
         aero_lut['aot'] = aero_lut.aot.isel(wind=0).squeeze()
+        aero_lut = _add_ipss_factor(aero_lut)
 
         ####################################
         # absorbing gases correction
