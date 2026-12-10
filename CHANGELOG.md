@@ -14,7 +14,7 @@ Dates are given for tagged releases only.
   `gasabs.path_length_transmittance` and `gasabs.GasCoupling` (`PathLengthCoupling` is its subclass with the
   half-open windows of GRS; band transmittances bit for bit identical), and `Product` reads the gaseous LUT and the
   water-vapour transmittance table from gasabs. `grs/data/lut/gases` removed (identical tables in gasabs). New
-  dependency gasabs 0.2 (release archive on GitHub until it is on PyPI). `utils.GaseousTransmittance` (band tables
+  dependency `gasabs>=0.2,<0.3` (PyPI). `utils.GaseousTransmittance` (band tables
   on the CAMS grid, O4 scaled with the square of the pressure) is unchanged.
 
 ### Added
