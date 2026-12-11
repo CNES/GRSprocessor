@@ -18,6 +18,12 @@ Dates are given for tagged releases only.
   on the CAMS grid, O4 scaled with the square of the pressure) is unchanged.
 
 ### Added
+- Option of the water vapour column (roadmap 2027, WP4; CAMS TCWV 8 % above AERONET-OC at AAOT): `settings:
+  tcwv_scaling` (factor, default 1) and `settings: tcwv` (fixed column in kg m-2 replacing the CAMS field, e.g.
+  AERONET for a matchup, default null), also arguments of `Process.execute`; applied to `cams.raster.tcwv` right
+  after the CAMS reading (`grs_process._set_tcwv`), hence to all the water-vapour transmittances (direct, diffuse,
+  water-leaving). Product attributes `tcwv_source`, `tcwv_scaling` and `tcwv_mean`; warning above 60 kg m-2, the
+  upper node of the transmittance table. Defaults: products unchanged.
 - Pressure scaling of the Rayleigh scattering of the path reflectance (`settings: pressure_scaling` of the
   configuration, default `'rayleigh'`; branch `feature/rayleigh_pressure`): the LUTs are OSOAA runs with the Rayleigh
   optical thickness of 1015.2 hPa (`LUT_PRESSURE`); the Rayleigh reflectance (`Rray`) is scaled as

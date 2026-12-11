@@ -189,6 +189,39 @@ def _water_area(prod):
     return npix * pixel_area / 1e6
 
 
+TCWV_LUT_MAX = 60.  # kg m-2, upper node of the water-vapour transmittance table of gasabs
+
+
+def _set_tcwv(cams, scaling=1., value=None):
+    '''
+    Total column water vapour used by the gaseous transmittances (``cams.raster.tcwv``, kg m-2), set in place: the
+    CAMS field, or the fixed `value`, times `scaling` (roadmap 2027, WP4: CAMS is 8 % above AERONET-OC at AAOT).
+
+    :param cams: loaded CAMS product
+    :param scaling: factor of the water vapour column (1: unchanged)
+    :param value: fixed column (kg m-2) replacing the CAMS field; None: CAMS
+    :return: product attributes ``tcwv_source`` ('cams' or 'fixed'), ``tcwv_scaling`` and ``tcwv_mean`` (scene mean
+        of the column used, kg m-2)
+    '''
+    scaling = float(scaling)
+    if not scaling > 0:
+        raise ValueError(f'tcwv_scaling must be positive, not {scaling}')
+    tcwv = cams.raster['tcwv']
+    if value is not None:
+        value = float(value)
+        if not value >= 0:
+            raise ValueError(f'tcwv must be a non-negative column (kg m-2), not {value}')
+        tcwv = xr.full_like(tcwv, value)
+    if value is not None or scaling != 1.:
+        logging.info('water vapour column: %s x %g', 'CAMS' if value is None else f'{value} kg m-2', scaling)
+        cams.raster['tcwv'] = (tcwv * scaling).assign_attrs(cams.raster['tcwv'].attrs)
+    if float(cams.raster['tcwv'].max()) > TCWV_LUT_MAX:
+        logging.warning('water vapour column above %g kg m-2, the upper node of the transmittance table: the '
+                        'water-vapour transmittance is not defined there', TCWV_LUT_MAX)
+    return {'tcwv_source': 'cams' if value is None else 'fixed', 'tcwv_scaling': scaling,
+            'tcwv_mean': round(float(cams.raster['tcwv'].mean()), 3)}
+
+
 def _cams_from_archive(raster, cams_dir):
     """
     CAMS data of an image from the ``YYYY/MM/DD`` archive of `cams_dir` (``path: cams`` of the
@@ -287,6 +320,9 @@ class Process:
         self.min_water_area = config['settings'].get('min_water_area', 0.)
         # gaseous transmittance of the scattered light (see Kernel.set_gas_transmittance)
         self.gas_coupling = config['settings'].get('gas_coupling', 'path_length')
+        # water vapour column: CAMS (or the fixed value tcwv, kg m-2) times tcwv_scaling (see _set_tcwv)
+        self.tcwv_scaling = float(config['settings'].get('tcwv_scaling', 1.))
+        self.tcwv = config['settings'].get('tcwv', None)
         # wave slope probability in the sunglint normalisation (Kernel.p_slope), off by default
         self.p_slope = bool(config['settings'].get('p_slope', False))
         self.successful = False
@@ -321,6 +357,8 @@ class Process:
                 min_water_area=None,
                 gas_coupling=None,
                 p_slope=None,
+                tcwv_scaling=None,
+                tcwv=None,
                 storage_options=None
                 ):
 
@@ -388,6 +426,10 @@ class Process:
         :param p_slope: use the Cox-Munk wave slope probability in the sunglint normalisation (see
             :py:meth:`grs.grs_kernel.Kernel.p_slope`, not validated); None: ``settings: p_slope`` of the
             configuration (False by default: P_slope = 1)
+        :param tcwv_scaling: factor applied to the total column water vapour of all the gaseous transmittances
+            (direct, diffuse and water-leaving); None: ``settings: tcwv_scaling`` of the configuration (1)
+        :param tcwv: fixed total column water vapour (kg m-2, e.g. AERONET) instead of the CAMS field, also times
+            `tcwv_scaling`; None: ``settings: tcwv`` of the configuration (null: CAMS)
         :return: the kernel (None if the image has no water or no clear-sky water pixel)
 
         Examples
@@ -567,6 +609,8 @@ class Process:
             cams.load(daily_stats=False)
         except Exception as exc:
             raise GRS_IO_Exception(cams_file, exc)
+        tcwv_info = _set_tcwv(cams, self.tcwv_scaling if tcwv_scaling is None else tcwv_scaling,
+                              self.tcwv if tcwv is None else tcwv)
 
         ##################################
         # Pixel classification
@@ -946,6 +990,7 @@ class Process:
         prod.raster.attrs['gas_coupling'] = kernel.gas_coupling
         prod.raster.attrs['pressure_scaling'] = kernel.pressure_scaling
         prod.raster.attrs['upward_transmittance'] = kernel.upward_transmittance
+        prod.raster.attrs.update(tcwv_info)
         # wave slope probability of the sunglint normalisation: 'cox_munk_iso' or 'off' (P_slope = 1)
         prod.raster.attrs['p_slope'] = 'cox_munk_iso' if kernel.use_p_slope else 'off'
         # device on which OmniCloudMask ran ('cpu' or 'cuda'): same mask in fp32

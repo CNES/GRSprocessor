@@ -48,6 +48,12 @@ settings:
   # radiance, grs/data/lut/transmittance/upward_radiance_transmittance_v3.nc, function of the viewing angle, AOT and
   # model) or 'exponent' (irradiance transmittance at the viewing angle to the power 1.05, GRSprocessor <= 3.1.x)
   upward_transmittance: 'lut'
+  # total column water vapour (TCWV) of the gaseous transmittances: CAMS TCWV x tcwv_scaling, or the fixed value tcwv
+  # (kg m-2, e.g. AERONET for a matchup) x tcwv_scaling when tcwv is set; arguments of the same name of
+  # Process.execute. CAMS is 8 % above AERONET-OC at AAOT (roadmap 2027, WP4): tcwv_scaling 0.92 for the sensitivity
+  # runs. 1 and null: CAMS as in GRSprocessor <= 3.1.x
+  tcwv_scaling: 1.
+  tcwv: null
   # isotropic Cox-Munk wave slope probability P_slope in the spectral normalisation of the sunglint
   # (Kernel.p_slope; also Process.execute(p_slope=...)). false: P_slope = 1, the sunglint only scales with
   # the Fresnel reflectance. true is for development: the formula is not validated (azimuth convention)
