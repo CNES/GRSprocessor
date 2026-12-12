@@ -17,6 +17,15 @@ Dates are given for tagged releases only.
   dependency `gasabs>=0.2,<0.3` (PyPI). `utils.GaseousTransmittance` (band tables
   on the CAMS grid, O4 scaled with the square of the pressure) is unchanged.
 
+- Upward transmittance of the water-leaving radiance (roadmap 2027, WP3): WASO computed with OSOAA like the other
+  models instead of borrowed from DESE (Ttot_Ed(WASO) ** gamma(DESE)): bright-bottom OSOAA runs of WASO_rh0 (wind
+  2 m s-1, settings of the LUT runs, RTxploitation `case_study/aerosol/run_osoaa_bottom_albedo_1.py`); WASO Ttot_Lu
+  -0.3 % at 400 nm for AOT 0.1, -1.2 % for AOT 0.5, < 0.1 % beyond 1000 nm (the WASO Rrs rise as much); the five
+  other models unchanged. Provenance of `transmittance_upward_radiance.nc` (2023) reconstructed bit for bit,
+  Ttot_Lu = (I_TOA[bottom albedo 1] - I_TOA[LUT run]) / (I_0+[bottom albedo 1] - I_0+[LUT run]), wind 2 m s-1 (not
+  without wind), documented in `make_upward_radiance_transmittance.py` and in the attributes of
+  `upward_radiance_transmittance_v3.nc`; third argument of the builder: folder of the OSOAA runs.
+
 ### Added
 - Option of the water vapour column (roadmap 2027, WP4; CAMS TCWV 8 % above AERONET-OC at AAOT): `settings:
   tcwv_scaling` (factor, default 1) and `settings: tcwv` (fixed column in kg m-2 replacing the CAMS field, e.g.
