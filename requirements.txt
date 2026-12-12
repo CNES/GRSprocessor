@@ -7,7 +7,7 @@ dask>=2024.10.0
 docopt>=0.6.2
 # gaseous absorption (REPTRAN and line-by-line O2 tables, photon path-length coupling), shared with radcalnet_oc
 # and hGRS
-gasabs>=0.2,<0.3
+gasabs>=0.2,<0.4
 fsspec
 GRSdriver>=2.1.1
 h5netcdf>=1.3.0

@@ -57,7 +57,7 @@ class TestSetGasTransmittanceInitialization:
         calls = []
 
         class FakeGaseousTransmittance:
-            def __init__(self, prod, cams):
+            def __init__(self, prod, cams, h2o_absorption='band_mean'):
                 assert prod is kernel_for_gas_transmittance.prod
                 assert cams is kernel_for_gas_transmittance.cams
 
@@ -109,7 +109,7 @@ class TestSetGasTransmittanceInitialization:
         loaded = []
 
         class FakeGaseousTransmittance:
-            def __init__(self, prod, cams):
+            def __init__(self, prod, cams, h2o_absorption='band_mean'):
                 self.coef_abs_scat = {
                     "h2o": 1,
                     "ch4": 1,
@@ -150,7 +150,7 @@ class TestSetGasTransmittanceConfiguration:
         calls = []
 
         class FakeGaseousTransmittance:
-            def __init__(self, prod, cams):
+            def __init__(self, prod, cams, h2o_absorption='band_mean'):
                 self.coef_abs_scat = {
                     "h2o": 1,
                     "ch4": 1,
@@ -198,7 +198,7 @@ class TestSetGasTransmittanceOutputs:
         diffuse, total = gas_transmittance_data
 
         class FakeGaseousTransmittance:
-            def __init__(self, prod, cams):
+            def __init__(self, prod, cams, h2o_absorption='band_mean'):
                 self.coef_abs_scat = {
                     "h2o": 1,
                     "ch4": 1,
@@ -227,7 +227,7 @@ class TestSetGasTransmittanceOutputs:
         diffuse, total = gas_transmittance_data
 
         class FakeGaseousTransmittance:
-            def __init__(self, prod, cams):
+            def __init__(self, prod, cams, h2o_absorption='band_mean'):
                 self.coef_abs_scat = {
                     "h2o": 1,
                     "ch4": 1,
@@ -270,7 +270,7 @@ class TestSetGasTransmittancePathLength:
         calls = []
 
         class FakeGaseousTransmittance:
-            def __init__(self, prod, cams):
+            def __init__(self, prod, cams, h2o_absorption='band_mean'):
                 self.coef_abs_scat = {"h2o": 1, "ch4": 1}
 
             def Twv_coupled(self, term, aot550, coef_outside=1.):
@@ -305,7 +305,7 @@ class TestSetGasTransmittancePathLength:
         diffuse, total = gas_transmittance_data
 
         class FakeGaseousTransmittance:
-            def __init__(self, prod, cams):
+            def __init__(self, prod, cams, h2o_absorption='band_mean'):
                 self.coef_abs_scat = {"h2o": 1, "ch4": 1}
 
             def get_gaseous_transmittance(self, gases, background):

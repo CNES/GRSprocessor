@@ -27,7 +27,17 @@ The photon path-length model and its coefficient table come from the package ``g
 ``gasabs.GasCoupling`` (table ``gas_coupling_ppld.csv``); this module keeps the GRS-specific part (6S factor outside
 the windows, band averages). The effect on the Sentinel-2 bands is assessed in the technical note
 GRS-TN-MAG-03 (section *Gaseous transmittance of the scattered light*).
+
+Water-vapour absorption (``settings: h2o_absorption``): ``'band_mean'`` uses one optical thickness per REPTRAN fine
+band (gaseous LUT ``h2o``, GRSprocessor <= 3.1.x); ``exp(-m tau)`` of that mean absorbs too much where the lines
+saturate (Sentinel-2 B8 +14 to +19 % of the absorbed fraction, B5 +4 to +13 %, B9 +1 to +13 %, against libRadtran).
+``'reptran'`` averages the transmittance over the REPTRAN representative wavelengths of each band with their weights
+(``gasabs.H2OReptran``, gasabs >= 0.3, self broadening included), for the direct beam, the photon path-length model
+in the windows (applied per representative wavelength, a single exponential as in the fit of the coefficients) and the
+6S factor outside them (air mass ``coef_outside * m``).
 '''
+
+import hashlib
 
 import numpy as np
 
@@ -39,6 +49,38 @@ H2O_REF = gasabs.GasCoupling.H2O_REF  # g cm-2, reference water vapour column of
 TERMS = ('atm', 'w')
 # options of Kernel.set_gas_transmittance: path-length model in the windows, or the 6S factors everywhere
 GAS_COUPLINGS = ('path_length', '6s')
+# options of the water-vapour absorption: mean optical thickness per REPTRAN band, or REPTRAN representative wavelengths
+H2O_ABSORPTIONS = ('band_mean', 'reptran')
+_H2O_REPTRAN = {}
+
+
+def h2o_reptran(wl):
+    '''
+    ``gasabs.H2OReptran`` on the wavelengths `wl` of the gaseous LUT (cached per grid).
+
+    :raises ImportError: gasabs < 0.3 (no ``H2OReptran``)
+    '''
+    if not hasattr(gasabs, 'H2OReptran'):
+        raise ImportError(f"h2o_absorption='reptran' needs gasabs >= 0.3 (installed: {gasabs.__version__})")
+    wl = np.ascontiguousarray(wl, dtype=float)
+    key = hashlib.sha1(wl.tobytes()).hexdigest()
+    if key not in _H2O_REPTRAN:
+        _H2O_REPTRAN[key] = gasabs.H2OReptran(wl)
+    return _H2O_REPTRAN[key]
+
+
+def band_direct_water_vapor_transmittance(h2o, air_mass, tcwv_values, supports):
+    '''
+    Band-averaged direct water-vapour transmittance from the REPTRAN representative wavelengths.
+
+    :param h2o: ``gasabs.H2OReptran`` on the wavelengths of the supports
+    :param air_mass: air mass (times the 6S factor for the scattered light)
+    :param tcwv_values: 1-D array of water vapour columns (kg m-2)
+    :param supports: per-band (indices, weights) of the spectral responses (``grs.utils._srf_supports``)
+    :return: array (Nbands, Nvalues)
+    '''
+    t = h2o.transmittance(np.asarray(tcwv_values, dtype=float), air_mass)      # (Nvalues, Nwl)
+    return np.array([t[:, idx] @ w for idx, w in supports])
 
 
 class PathLengthCoupling(gasabs.GasCoupling):
@@ -70,7 +112,7 @@ class PathLengthCoupling(gasabs.GasCoupling):
         return [(name, (wl >= lo) & (wl < hi)) for name, (lo, hi) in self.windows.items()]
 
 
-def water_vapor_transmittance(k, wl, air_mass, tcwv, term, aot550, coef_outside=1., ppld=None):
+def water_vapor_transmittance(k, wl, air_mass, tcwv, term, aot550, coef_outside=1., ppld=None, h2o=None):
     r'''
     Water-vapour transmittance of a term on the fine grid of the gaseous LUT: path-length model inside the windows,
     :math:`\exp(-\kappa\, m\, \tau)` outside, with :math:`\kappa` = `coef_outside`.
@@ -83,11 +125,20 @@ def water_vapor_transmittance(k, wl, air_mass, tcwv, term, aot550, coef_outside=
     :param aot550: aerosol optical thickness at 550 nm, for the coefficients
     :param coef_outside: 6S factor of the column outside the windows (0.5 for ``'atm'`` in GRSprocessor, 1 for ``'w'``)
     :param ppld: :py:class:`PathLengthCoupling` (default: the table of the package)
+    :param h2o: ``gasabs.H2OReptran`` on `wl` (``h2o_absorption='reptran'``): transmittances averaged over the REPTRAN
+        representative wavelengths instead of computed from `k`; None: from `k`
     :return: transmittance on `wl`
     '''
     if term not in TERMS:
         raise ValueError(f'term must be one of {TERMS}, not {term!r}')
     ppld = ppld or PathLengthCoupling()
+    if h2o is not None:
+        t = h2o.transmittance(tcwv, coef_outside * air_mass)
+        for name, ok in ppld.masks(wl):
+            if ok.any() and ppld.has(term, name):
+                eta, s2 = ppld.eta_s2(term, name, air_mass, aot550, tcwv / 10.)
+                t[ok] = h2o.transmittance_path_length(tcwv, air_mass, eta, s2)[0, ok]
+        return t
     tau = np.asarray(k, dtype=float) * tcwv
     t = np.exp(-coef_outside * air_mass * tau)
     for name, ok in ppld.masks(wl):
@@ -97,19 +148,21 @@ def water_vapor_transmittance(k, wl, air_mass, tcwv, term, aot550, coef_outside=
     return t
 
 
-def band_water_vapor_transmittance(k, wl, air_mass, tcwv_values, supports, term, aot550, coef_outside=1., ppld=None):
+def band_water_vapor_transmittance(k, wl, air_mass, tcwv_values, supports, term, aot550, coef_outside=1., ppld=None,
+                                   h2o=None):
     '''
     Band-averaged `water_vapor_transmittance` for several water vapour columns.
 
     :param tcwv_values: 1-D array of water vapour columns (kg m-2)
     :param supports: per-band (indices, weights) of the spectral responses on `wl` (``grs.utils._srf_supports``)
+    :param h2o: ``gasabs.H2OReptran`` on `wl`, or None (see `water_vapor_transmittance`)
     :return: array (Nbands, Nvalues)
     '''
     ppld = ppld or PathLengthCoupling()
     tcwv_values = np.asarray(tcwv_values, dtype=float)
     out = np.empty((len(supports), tcwv_values.size))
     for j, tcwv in enumerate(tcwv_values):
-        t = water_vapor_transmittance(k, wl, air_mass, tcwv, term, aot550, coef_outside, ppld)
+        t = water_vapor_transmittance(k, wl, air_mass, tcwv, term, aot550, coef_outside, ppld, h2o)
         for b, (idx, w) in enumerate(supports):
             out[b, j] = w @ t[idx]
     return out

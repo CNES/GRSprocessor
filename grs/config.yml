@@ -39,6 +39,12 @@ settings:
   # the absorption windows of 684-990 nm, coupled with the scattering) or '6s' (fixed fraction of the column,
   # GRSprocessor <= 3.1.1); argument gas_coupling of Process.execute
   gas_coupling: 'path_length'
+  # water-vapour absorption of the gaseous transmittances (direct, diffuse, water-leaving): 'band_mean' (one optical
+  # thickness per REPTRAN fine band, GRSprocessor <= 3.1.x; absorbs too much where the lines saturate: Sentinel-2 B8
+  # +14 to +19 % of the absorbed fraction, B5 +4 to +13 %) or 'reptran' (transmittance averaged over the REPTRAN
+  # representative wavelengths with their weights, gasabs.H2OReptran, gasabs >= 0.3); argument h2o_absorption of
+  # Process.execute
+  h2o_absorption: 'band_mean'
   # scaling of the path reflectance of the LUTs (OSOAA runs at 1015.2 hPa) with the CAMS surface pressure: 'rayleigh'
   # (Rayleigh part only, (P/P_LUT)^D with D = dln R_ray / dln tau_r from the wavelength nodes of the LUT, and diffuse
   # transmittances; validated with OSOAA in radcalnet_oc) or 'linear' (whole path reflectance times P / 1013.2 hPa,

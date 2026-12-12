@@ -485,6 +485,10 @@ class GaseousTransmittance(Gases):
     cams : object
         CAMS product with ``raster`` containing ``sp`` (surface pressure, Pa), ``tc_ch4``, ``tcno2``,
         ``gtco3`` and ``tcwv``.
+    h2o_absorption : str
+        ``'band_mean'`` (one H2O optical thickness per REPTRAN band, GRSprocessor <= 3.1.x) or ``'reptran'``
+        (transmittance averaged over the REPTRAN representative wavelengths, ``gasabs.H2OReptran``, see
+        :py:mod:`grs.gas_coupling`); the other gases are unchanged.
 
     Notes
     -----
@@ -493,8 +497,11 @@ class GaseousTransmittance(Gases):
     interpolated (exactly, at table nodes) onto the CAMS grid.
     '''
 
-    def __init__(self, prod, cams):
+    def __init__(self, prod, cams, h2o_absorption='band_mean'):
 
+        from .gas_coupling import H2O_ABSORPTIONS, h2o_reptran
+        if h2o_absorption not in H2O_ABSORPTIONS:
+            raise ValueError(f'h2o_absorption must be one of {H2O_ABSORPTIONS}, not {h2o_absorption!r}')
         Gases.__init__(self)
         self.xmin, self.ymin, self.xmax, self.ymax = prod.raster.rio.bounds()
         self.prod = prod
@@ -508,6 +515,8 @@ class GaseousTransmittance(Gases):
         self.Tg_tot_coarse = None
         self.Twv_raster = None
         self._srf_cache = None
+        self.h2o_absorption = h2o_absorption
+        self.h2o = h2o_reptran(self.gas_lut.wl.values) if h2o_absorption == 'reptran' else None
         self.cams_gases = {'ch4': CamsParams('tc_ch4', 4),
                            'no2': CamsParams('tcno2', 7),
                            'o3': CamsParams('gtco3', 4),
@@ -624,6 +633,18 @@ class GaseousTransmittance(Gases):
         resol = self.cams_gases[gas_name].resol
         lut_abs = self.gas_lut[gas_name]
 
+        if gas_name == 'h2o' and self.h2o is not None:
+            # REPTRAN representative wavelengths: the 6S factor scales the path (air mass), the absorption per
+            # unit column depends on the column itself (self broadening)
+            from .gas_coupling import band_direct_water_vapor_transmittance
+            rounded = self.cams.raster[cams_gas].round(resol)
+            vals = self._unique_values(rounded)
+            supports, wl_bands = self._srf_data()
+            table = band_direct_water_vapor_transmittance(self.h2o, coef_abs_scat * float(self.air_mass_mean), vals,
+                                                          supports)
+            Tg_raster = xr.DataArray(table.T, dims=('tc', 'wl'), coords={'tc': vals, 'wl': wl_bands}, name='Ttot')
+            return Tg_raster.interp(tc=rounded)
+
         # round number to speed up computation
         # and scale the concentration following 6S approach due to vertical distribution
         # with scattering layer above absorbing gases
@@ -652,7 +673,7 @@ class GaseousTransmittance(Gases):
         supports, wl_bands = self._srf_data()
         table = band_water_vapor_transmittance(self.gas_lut['h2o'].values, self.gas_lut.wl.values,
                                                float(self.air_mass_mean), vals, supports, term, aot550,
-                                               coef_outside)
+                                               coef_outside, h2o=self.h2o)
         Tg_raster = xr.DataArray(table.T, dims=('tc', 'wl'), coords={'tc': vals, 'wl': wl_bands}, name='Ttot')
         return Tg_raster.interp(tc=rounded)
 

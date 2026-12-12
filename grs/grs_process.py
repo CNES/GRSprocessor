@@ -320,6 +320,8 @@ class Process:
         self.min_water_area = config['settings'].get('min_water_area', 0.)
         # gaseous transmittance of the scattered light (see Kernel.set_gas_transmittance)
         self.gas_coupling = config['settings'].get('gas_coupling', 'path_length')
+        # water-vapour absorption: 'band_mean' or 'reptran' (see Kernel.set_gas_transmittance)
+        self.h2o_absorption = config['settings'].get('h2o_absorption', 'band_mean')
         # water vapour column: CAMS (or the fixed value tcwv, kg m-2) times tcwv_scaling (see _set_tcwv)
         self.tcwv_scaling = float(config['settings'].get('tcwv_scaling', 1.))
         self.tcwv = config['settings'].get('tcwv', None)
@@ -356,6 +358,7 @@ class Process:
                 provide_kernel=False,
                 min_water_area=None,
                 gas_coupling=None,
+                h2o_absorption=None,
                 p_slope=None,
                 tcwv_scaling=None,
                 tcwv=None,
@@ -423,6 +426,11 @@ class Process:
             model of ``radcalnet_oc`` in the absorption windows of 684-990 nm, see `grs.gas_coupling`) or ``'6s'``
             (fixed 6S factors, GRSprocessor <= 3.1.1); None: ``settings: gas_coupling`` of the configuration
             (default ``'path_length'``)
+        :param h2o_absorption: water-vapour absorption of the gaseous transmittances of the processing (direct,
+            diffuse and water-leaving), ``'band_mean'`` (one optical thickness per REPTRAN fine band, GRSprocessor <=
+            3.1.x) or ``'reptran'`` (transmittance averaged over the REPTRAN representative wavelengths with their
+            weights, ``gasabs.H2OReptran``, gasabs >= 0.3); None: ``settings: h2o_absorption`` of the configuration
+            (default ``'band_mean'``)
         :param p_slope: use the Cox-Munk wave slope probability in the sunglint normalisation (see
             :py:meth:`grs.grs_kernel.Kernel.p_slope`, not validated); None: ``settings: p_slope`` of the
             configuration (False by default: P_slope = 1)
@@ -811,7 +819,8 @@ class Process:
         ######################################
         logging.info('lut interpolation')
         kernel.lut_preparation(aerosol_combination=aerosol_combination)
-        kernel.set_gas_transmittance(gas_coupling=self.gas_coupling if gas_coupling is None else gas_coupling)
+        kernel.set_gas_transmittance(gas_coupling=self.gas_coupling if gas_coupling is None else gas_coupling,
+                                     h2o_absorption=self.h2o_absorption if h2o_absorption is None else h2o_absorption)
 
         ######################################
         # surface rugosity (wind) estimation
@@ -988,6 +997,7 @@ class Process:
         l2_prod = l2_prod.set_coords('central_wavelength')
         prod.raster.attrs['opac_model'] = opac_model
         prod.raster.attrs['gas_coupling'] = kernel.gas_coupling
+        prod.raster.attrs['h2o_absorption'] = kernel.h2o_absorption
         prod.raster.attrs['pressure_scaling'] = kernel.pressure_scaling
         prod.raster.attrs['upward_transmittance'] = kernel.upward_transmittance
         prod.raster.attrs.update(tcwv_info)

@@ -14,7 +14,7 @@ Dates are given for tagged releases only.
   `gasabs.path_length_transmittance` and `gasabs.GasCoupling` (`PathLengthCoupling` is its subclass with the
   half-open windows of GRS; band transmittances bit for bit identical), and `Product` reads the gaseous LUT and the
   water-vapour transmittance table from gasabs. `grs/data/lut/gases` removed (identical tables in gasabs). New
-  dependency `gasabs>=0.2,<0.3` (PyPI). `utils.GaseousTransmittance` (band tables
+  dependency `gasabs>=0.2,<0.4` (PyPI; 0.3 for `h2o_absorption: 'reptran'`). `utils.GaseousTransmittance` (band tables
   on the CAMS grid, O4 scaled with the square of the pressure) is unchanged.
 
 - Upward transmittance of the water-leaving radiance (roadmap 2027, WP3): WASO computed with OSOAA like the other
@@ -27,6 +27,17 @@ Dates are given for tagged releases only.
   `upward_radiance_transmittance_v3.nc`; third argument of the builder: folder of the OSOAA runs.
 
 ### Added
+- Option of the water-vapour absorption (roadmap 2027, WP4), `settings: h2o_absorption` and argument of
+  `Process.execute`: `'band_mean'` (default, products unchanged) uses one H2O optical thickness per REPTRAN fine
+  band, whose `exp(-m tau)` absorbs too much where the lines saturate (against libRadtran, absorbed fraction of
+  Sentinel-2 B8 +14 to +19 %, B5 +4 to +13 %, B9 +1 to +13 %; image TCWV from B8A/B9 0.70 x AERONET-OC at AAOT);
+  `'reptran'` averages the transmittance over the REPTRAN representative wavelengths with their weights
+  (`gasabs.H2OReptran`, gasabs >= 0.3, self broadening included) for the direct beam, the photon path-length model
+  in the windows (per representative wavelength) and the 6S factor outside them (air mass times the factor).
+  Test scene (Camargue, 10.6 kg m-2, air mass 3.0): transmittance B8 +1.3 %, B5 +0.35 %, B9 +19 %, B12 +0.65 %;
+  Rrs B8 -3.6e-4 sr-1, B5 -1.2e-4, visible and B8A unchanged, AOT and wind unchanged. Product attribute
+  `h2o_absorption`; `grs.gas_coupling.h2o_reptran`, `band_direct_water_vapor_transmittance`, argument `h2o` of
+  `water_vapor_transmittance`; tests.
 - Option of the water vapour column (roadmap 2027, WP4; CAMS TCWV 8 % above AERONET-OC at AAOT): `settings:
   tcwv_scaling` (factor, default 1) and `settings: tcwv` (fixed column in kg m-2 replacing the CAMS field, e.g.
   AERONET for a matchup, default null), also arguments of `Process.execute`; applied to `cams.raster.tcwv` right

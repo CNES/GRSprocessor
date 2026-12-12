@@ -961,7 +961,7 @@ class Kernel():
             return xp_slope.transpose('y', 'x')
         return xp_slope.transpose('wl', 'y', 'x')
 
-    def set_gas_transmittance(self, gas_coupling='path_length'):
+    def set_gas_transmittance(self, gas_coupling='path_length', h2o_absorption='band_mean'):
         r'''
         Gaseous transmittance (H2O, CH4) of the low altitude gases, on the coarse grid.
 
@@ -991,17 +991,21 @@ class Kernel():
         factors are kept outside the windows and for CH4. :math:`T_g` (sunglint, direct beam) is unchanged.
 
         :param gas_coupling: ``'path_length'`` or ``'6s'``
+        :param h2o_absorption: water-vapour absorption of all these transmittances, ``'band_mean'`` (one optical
+            thickness per REPTRAN band, GRSprocessor <= 3.1.x) or ``'reptran'`` (REPTRAN representative wavelengths,
+            ``gasabs.H2OReptran``, see :py:mod:`grs.gas_coupling`)
         '''
         from .gas_coupling import GAS_COUPLINGS
         if gas_coupling not in GAS_COUPLINGS:
             raise ValueError(f'gas_coupling must be one of {GAS_COUPLINGS}, not {gas_coupling!r}')
         logging.info('set gaseous transmittance (%s)', gas_coupling)
         self.gas_coupling = gas_coupling
+        self.h2o_absorption = h2o_absorption
         # -------------------------------------------------------------
         # SET GASEOUS TRANSMITTANCE FOR LOW ALTITUDE GASES
         # -------------------------------------------------------------
         gases = ['h2o', 'ch4']
-        gas_trans = GaseousTransmittance(self.prod, self.cams)
+        gas_trans = GaseousTransmittance(self.prod, self.cams, h2o_absorption=h2o_absorption)
         # set total transmittance values
         gas_trans.coef_abs_scat['h2o'] = 0.5
         gas_trans.coef_abs_scat['ch4'] = 0.65
