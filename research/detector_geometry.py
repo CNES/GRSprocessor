@@ -1,11 +1,25 @@
 """Viewing geometry of each band and detector, and inter-detector calibration of B8A, B11 and B12.
 
 1. Geometry. The metadata give the viewing zenith and azimuth of each band and detector on a 5 km grid.
-   GRSdriver fits a plane to the zenith and another to the azimuth of each detector; near nadir the azimuth is
-   strongly non-linear (and may wrap at 360), and the planes are extrapolated at the detector boundaries. Here
-   the planes are fitted to the components of the viewing vector, u = sin(vza) (sin vaa, cos vaa) (East, North),
-   which are nearly linear over a detector, with the nodes at ULX + 5000 j, ULY - 5000 i (MTD_TL steps).
+   GRSdriver <= 2.1.1 fitted a plane to the zenith and another to the azimuth of each detector, with the nodes
+   spread over the tile (step 4991 m); near nadir the azimuth is strongly non-linear (and may wrap at 360), and
+   the planes are extrapolated at the detector boundaries. Here the planes are fitted to the components of the
+   viewing vector, u = sin(vza) (sin vaa, cos vaa) (East, North), which are nearly linear over a detector, with
+   the nodes at ULX + 5000 j, ULY - 5000 i (MTD_TL steps): the method adopted by GRSdriver 2.2.0.
    Fit residuals at the nodes and the direction change across each boundary are compared for both methods.
+   - The node residuals of the angle planes are computed here on the true node coordinates: they leave out the
+     node-position error of GRSdriver <= 2.1.1.
+   - The 'driver' geometry of the boundary table is the one of the GRSdriver on PYTHONPATH: run with
+     GRSdriver <= 2.1.1 (worktree GRSdriver_2.1.1) to compare the two methods; with GRSdriver >= 2.2 'driver'
+     and 'vector' are the same method.
+   - Only B8A, B11 and B12, on the 20 m subset of slope_stats.SUBSET.
+   Reference figures (13 bands, whole tile, errors at the true node positions, node-position error of 2.1
+   included): GRSdriver tutorial GRSdriver_S2_viewing_angles (docs/source/tutorials, 55KDV 2016-11-15). The
+   azimuth spans up to 84 deg over one detector; the angle planes of 2.1 miss the metadata directions by up to
+   0.49 deg (B02) and underestimate the direction change across the boundaries by 5-27 % (median per band; up
+   to 42 % at one boundary of B02); the vector planes miss them by at most 0.0034 deg (0.0017 deg rms) and
+   reproduce the boundary change to 0.02 %. These replace the 0.3 deg and 8-11 % first given in the GRSdriver
+   2.2.0 CHANGELOG.
 
 2. Calibration (glint scene). The gap of the glint across a boundary is ~ grad(ln glint) . (n_R - n_L): if the
    change of the facet normal has nearly the same orientation in two bands, the ratio of their gaps is the ratio of
@@ -16,8 +30,10 @@
 3. Calibration (glint-free scene of the same tile, orbit and satellite): relative jump of the TOA reflectance at the
    boundaries of each band. A gain offset gives the same relative jump at any signal level.
 
-    ~/.local/bin/runjob -m 10G -n det_geom -f -- /bin/bash -c 'cd <worktree> && PYTHONPATH=$PWD:$PWD/../GRSdriver \\
+    ~/.local/bin/runjob -m 10G -n det_geom -f -- /bin/bash -c 'cd <worktree> && PYTHONPATH=$PWD:$PWD/../GRSdriver_2.1.1 \\
         ~/anaconda3/envs/py12/bin/python -u research/detector_geometry.py 55KDV_20161115'
+    (GRSdriver_2.1.1: old method in the 'driver' rows; ../GRSdriver (>= 2.2): new method in both. If the worktree
+    is gone: git -C ../GRSdriver worktree add --detach ../GRSdriver_2.1.1 2.1.1)
 """
 import glob
 import sys
