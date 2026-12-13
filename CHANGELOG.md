@@ -9,6 +9,18 @@ Dates are given for tagged releases only.
 ## [Unreleased] - 3.1.1
 
 ### Added
+- Upward transmittance of the water-leaving radiance from an OSOAA table (`settings: upward_transmittance`, default
+  `'exponent'`: products unchanged): with `'lut'`, `Ttot_Lu` (model x aot_ref x wl x vza, 350-2500 nm) of
+  `data/lut/transmittance/upward_radiance_transmittance_v3.nc` (75 kB, shipped with the package, built by
+  `make_upward_radiance_transmittance.py`), mixed over the aerosol models and interpolated like `Ttot_Ed`, replaces
+  `Ttot_Ed(vza) ** 1.05` (v2.1.3, undocumented), which is 0.9 % too high at 400 nm for aot_ref 0.1 (best exponent
+  1.02-1.14 with wl, AOT and model). `Ttot_Lu` = (I_TOA[bottom albedo 1] - I_TOA[LUT run]) / (I_0+[bottom albedo 1]
+  - I_0+[LUT run]) of two OSOAA runs that differ only by the bottom (wind 2 m s-1; provenance of the 2023 table
+  `transmittance_upward_radiance.nc` reconstructed bit for bit); WASO from its own bright-bottom runs (2026-12,
+  RTxploitation `case_study/aerosol/run_osoaa_bottom_albedo_1.py`). AAOT, 170 matchups, with `'lut'`: Rrs +0.67 %
+  at 443 nm (median; 5-95 %: +0.41 to +0.83), +0.40 % at 560, +0.13 % at 865. Product attribute
+  `upward_transmittance`. From `feature/abs_scat_coupling` (b209a2d, e656205) without its gas-absorption and
+  pressure-scaling changes.
 - Correction of the TOA radiance LUT for the curvature of the Earth (IPSS, Zhai and Hu 2022, JQSRT 282, 108132):
   the plane-parallel OSOAA radiance `I` is multiplied by the ratio of the spherical to the plane-parallel single
   scattering, a table on the grid of the TOA LUT shared by GRS and hGRS (`ipss_factor_opac_v3.nc`, angles at the
