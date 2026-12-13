@@ -970,7 +970,6 @@ class Process:
         l2_prod['central_wavelength'] = ('wl', prod.raster.wl_true.values)
         l2_prod = l2_prod.set_coords('central_wavelength')
         prod.raster.attrs['opac_model'] = opac_model
-        prod.raster.attrs['upward_transmittance'] = kernel.upward_transmittance
         # wave slope probability of the sunglint normalisation: 'cox_munk_iso' or 'off' (P_slope = 1)
         prod.raster.attrs['p_slope'] = 'cox_munk_iso' if kernel.use_p_slope else 'off'
         # device on which OmniCloudMask ran ('cpu' or 'cuda'): same mask in fp32
