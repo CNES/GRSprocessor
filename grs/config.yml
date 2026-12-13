@@ -67,6 +67,11 @@ settings:
   # (Kernel.p_slope; also Process.execute(p_slope=...)). false: P_slope = 1, the sunglint only scales with
   # the Fresnel reflectance. true is for development: the formula is not validated (azimuth convention)
   p_slope: false
+  # wave slope statistics of p_slope (only used when p_slope is true; also Process.execute(slope_stats=...)):
+  # 'cm_iso' (isotropic Cox-Munk Gaussian, (U + 0.586) / 195.3) or 's2_aeronet_2026' (Gaussian core
+  # 0.003 + 0.0035 U plus 10 % of wide slopes of mean square slope 0.08, fitted on Sentinel-2 matchups at
+  # AERONET-OC sites; coxmunk package preset of the same name)
+  slope_stats: 'cm_iso'
   # correction of the plane-parallel TOA radiance LUT for the curvature of the Earth (IPSS, Zhai and Hu
   # 2022): I is multiplied by the ratio of the spherical to the plane-parallel single scattering
   # (path.ipss_lut, angles at the ground). Below 1 % up to a solar zenith angle of 75 deg, 1-2.5 % at 80,

@@ -357,6 +357,8 @@ class Process:
         self.tcwv = config['settings'].get('tcwv', None)
         # wave slope probability in the sunglint normalisation (Kernel.p_slope), off by default
         self.p_slope = bool(config['settings'].get('p_slope', False))
+        # wave slope statistics of Kernel.p_slope: 'cm_iso' or 's2_aeronet_2026' (grs_kernel.SLOPE_STATS)
+        self.slope_stats = config['settings'].get('slope_stats', 'cm_iso')
         self.successful = False
         # True when execute stopped because the image has (almost) no water (see min_water_area)
         self.no_water = False
@@ -390,6 +392,7 @@ class Process:
                 gas_coupling=None,
                 h2o_absorption=None,
                 p_slope=None,
+                slope_stats=None,
                 tcwv_scaling=None,
                 tcwv=None,
                 storage_options=None
@@ -464,6 +467,10 @@ class Process:
         :param p_slope: use the Cox-Munk wave slope probability in the sunglint normalisation (see
             :py:meth:`grs.grs_kernel.Kernel.p_slope`, not validated); None: ``settings: p_slope`` of the
             configuration (False by default: P_slope = 1)
+        :param slope_stats: wave slope statistics of `p_slope`, ``'cm_iso'`` (isotropic Cox-Munk) or
+            ``'s2_aeronet_2026'`` (heavy-tailed mixture fitted on Sentinel-2 matchups, see
+            :py:data:`grs.grs_kernel.SLOPE_STATS`); only used when `p_slope` is True; None: ``settings: slope_stats``
+            of the configuration (``'cm_iso'``)
         :param tcwv_scaling: factor applied to the total column water vapour of all the gaseous transmittances
             (direct, diffuse and water-leaving); None: ``settings: tcwv_scaling`` of the configuration (1)
         :param tcwv: fixed total column water vapour (kg m-2, e.g. AERONET) instead of the CAMS field, also times
@@ -816,7 +823,8 @@ class Process:
                              aero_lut,
                              trans_lut,
                              cams,
-                             use_p_slope=p_slope)
+                             use_p_slope=p_slope,
+                             slope_stats=self.slope_stats if slope_stats is None else slope_stats)
         kernel = self.kernel
 
         # option for dev purposes
@@ -1033,7 +1041,11 @@ class Process:
         prod.raster.attrs['upward_transmittance'] = kernel.upward_transmittance
         prod.raster.attrs.update(tcwv_info)
         # wave slope probability of the sunglint normalisation: 'cox_munk_iso' or 'off' (P_slope = 1)
-        prod.raster.attrs['p_slope'] = 'cox_munk_iso' if kernel.use_p_slope else 'off'
+        # ('s2_aeronet_2026' for the heavy-tailed mixture)
+        if not kernel.use_p_slope:
+            prod.raster.attrs['p_slope'] = 'off'
+        else:
+            prod.raster.attrs['p_slope'] = 'cox_munk_iso' if kernel.slope_stats == 'cm_iso' else kernel.slope_stats
         # device on which OmniCloudMask ran ('cpu' or 'cuda'): same mask in fp32
         if ocm_device_used:
             prod.raster.attrs['ocm_device'] = ocm_device_used

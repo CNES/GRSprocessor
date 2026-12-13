@@ -241,6 +241,20 @@ UPWARD_TRANSMITTANCE = config['settings'].get('upward_transmittance', 'lut')
 UPWARD_TRANSMITTANCES = ('lut', 'exponent')
 #: exponent of the former approximation of the upward transmittance
 TLU_EXPONENT = 1.05
+#: statistics of the wave slopes of `Kernel.p_slope`, isotropic, with the wind speed U (m s-1):
+#: Gaussian core of mean square slope s0 + s1 U (``sigma2_coef``) plus a fraction ``f_tail`` of wide slopes of mean
+#: square slope ``sigma2_tail``.
+#:
+#: * ``'cm_iso'``: Cox and Munk (1954), (U + 0.586) / 195.3, no tail (GRSprocessor <= 3.1.x);
+#: * ``'s2_aeronet_2026'``: heavy-tailed mixture fitted on Sentinel-2 L1C matchups at AERONET-OC platforms
+#:   (preset of the same name of the coxmunk package >= 1.6, ``stats='cm_iso_mix'``): core 0.003 + 0.0035 U,
+#:   10 % of slopes of mean square slope 0.08. The SWIR glint of these matchups, and the BRDFg of GRSprocessor
+#:   on 593 scenes, need about 50 times the Gaussian density at facet tilts of 21-25 deg.
+SLOPE_STATS = {
+    'cm_iso': dict(sigma2_coef=(0.586 / 195.3, 1. / 195.3), f_tail=0., sigma2_tail=None),
+    's2_aeronet_2026': dict(sigma2_coef=(3e-3, 3.5e-3), f_tail=0.10, sigma2_tail=0.08),
+}
+SLOPE_STATS_DEFAULT = config['settings'].get('slope_stats', 'cm_iso')
 
 
 @functools.lru_cache(maxsize=1)
@@ -512,11 +526,16 @@ class Kernel():
                  aero_lut,
                  trans_lut,
                  cams,
-                 use_p_slope=False):
+                 use_p_slope=False,
+                 slope_stats=None):
 
         self.prod = prod
         # wave slope probability in the sunglint normalisation (see p_slope); False: P_slope = 1
         self.use_p_slope = bool(use_p_slope)
+        # slope statistics of p_slope (key of SLOPE_STATS); None: settings slope_stats of the configuration
+        self.slope_stats = SLOPE_STATS_DEFAULT if slope_stats is None else slope_stats
+        if self.slope_stats not in SLOPE_STATS:
+            raise ValueError(f'slope_stats must be one of {tuple(SLOPE_STATS)}, not {self.slope_stats!r}')
         self.raster = prod.raster
         self.aero_lut = aero_lut
         self.trans_lut = trans_lut
@@ -916,6 +935,22 @@ class Kernel():
             xmu_N = xmu_N.transpose('wl', 'y', 'x')
         return xmu_N
 
+    def mean_square_slope(self, wind):
+        r'''
+        Mean square slope of the core of the slope statistics ``slope_stats`` (see `SLOPE_STATS`), input `sigma2`
+        of `p_slope`: :math:`\sigma^2 = (U + 0.586) / 195.3` for ``'cm_iso'`` (Cox and Munk, 1954),
+        :math:`s_0 + s_1 U` otherwise.
+
+        :param wind: wind speed (m s-1), number or array
+        :return: mean square slope, same type as `wind`
+        '''
+        name = getattr(self, 'slope_stats', 'cm_iso')
+        if name == 'cm_iso':
+            # same expression as GRSprocessor <= 3.1.x (bit-identical products)
+            return (wind + 0.586) / 195.3
+        s0, s1 = SLOPE_STATS[name]['sigma2_coef']
+        return s0 + s1 * wind
+
     def p_slope(self,
                 sza,
                 vza,
@@ -933,6 +968,16 @@ class Kernel():
            P_{slope} = \frac{1}{\pi \sigma^2}\,
            \exp\left(-\frac{\tan^2\theta_N}{\sigma^2}\right) \frac{1}{\cos^4\theta_N},
            \qquad \sigma^2 = \frac{U + 0.586}{195.3}
+
+        With ``slope_stats='s2_aeronet_2026'`` (see `SLOPE_STATS`), the density is the heavy-tailed mixture
+
+        .. math::
+
+           P_{slope} = \left[\frac{1 - f}{\pi \sigma^2}\, e^{-\tan^2\theta_N / \sigma^2}
+           + \frac{f}{\pi \sigma_t^2}\, e^{-\tan^2\theta_N / \sigma_t^2}\right] \frac{1}{\cos^4\theta_N},
+           \qquad \sigma^2 = 0.003 + 0.0035\, U,\ f = 0.1,\ \sigma_t^2 = 0.08
+
+        and `sigma2` is the mean square slope of its core (see `mean_square_slope`).
 
         Switched by ``use_p_slope`` (``settings: p_slope`` of the configuration, ``Process.execute(p_slope=...)``),
         False by default: the function then returns 1 everywhere, and NaN where the angles or `sigma2` are NaN
@@ -957,7 +1002,15 @@ class Kernel():
         if getattr(self, 'use_p_slope', False):
             cosN = self.mu_N(sza, vza, azi, monoview=monoview)
             thetaN = np.arccos(cosN)
-            xp_slope = 1. / (np.pi * sigma2) * np.exp(- np.tan(thetaN) ** 2 / sigma2) / cosN ** 4
+            stats = SLOPE_STATS[getattr(self, 'slope_stats', 'cm_iso')]
+            f_tail = stats['f_tail']
+            if f_tail > 0:
+                t2 = np.tan(thetaN) ** 2
+                s2t = stats['sigma2_tail']
+                xp_slope = ((1. - f_tail) / (np.pi * sigma2) * np.exp(-t2 / sigma2) +
+                            f_tail / (np.pi * s2t) * np.exp(-t2 / s2t)) / cosN ** 4
+            else:
+                xp_slope = 1. / (np.pi * sigma2) * np.exp(- np.tan(thetaN) ** 2 / sigma2) / cosN ** 4
         else:
             # 1, NaN as soon as one of the inputs is NaN (same shape and dtype as the formula)
             xp_slope = sza * 0. + vza * 0. + azi * 0. + sigma2 * 0. + 1.
@@ -1123,7 +1176,7 @@ class Kernel():
 
         delta_R = []
         for wind in winds:
-            _sigma2 = (wind + 0.586) / 195.3
+            _sigma2 = self.mean_square_slope(wind)
 
             _p_slope = self.p_slope(_sza, _vza, _raa, sigma2=_sigma2,
                                     monoview=monoview).values  # _p_slope[:, iy:yc,ix:xc]
@@ -1371,7 +1424,7 @@ class Kernel():
         _air_mass_ = _air_mass_.transpose(*[d for d in ('wl', 'y', 'x') if d in _air_mass_.dims]).values
         _pressure_ = _pressure / self.pressure_ref
 
-        sigma2 = (self.wind_img.wind + 0.586) / 195.3
+        sigma2 = self.mean_square_slope(self.wind_img.wind)
         _sigma2 = sigma2.interp(x=raster.x, y=raster.y)
         _p_slope_ = self.p_slope(_sza, _vza, _raa, sigma2=_sigma2,
                                  monoview=monoview).values
@@ -1591,7 +1644,7 @@ class Kernel():
             sunglint_eps = self.sunglint_eps.values
             Ttot_Ed_lut = self.trans_aero_lut.Ttot_Ed
 
-            sigma2 = (self.wind_img.wind + 0.586) / 195.3
+            sigma2 = self.mean_square_slope(self.wind_img.wind)
             _sigma2_ = sigma2.interp(x=x_subset, y=y_subset).astype(np.float32)
 
             # subsetting

@@ -157,6 +157,55 @@ class TestPSlope:
         off = kernel.p_slope(sza, vza + 10., azi, sigma2=sigma2, monoview=True)
         assert (off.values[0] < result.values[0]).all()
 
+    def test_mean_square_slope(self):
+        """cm_iso keeps (U + 0.586) / 195.3 (default, bit-identical); the mixture core is 0.003 + 0.0035 U."""
+        kernel = Kernel.__new__(Kernel)
+        wind = np.array([0., 3., 8.])
+        np.testing.assert_array_equal(kernel.mean_square_slope(wind), (wind + 0.586) / 195.3)
+        kernel.slope_stats = 's2_aeronet_2026'
+        np.testing.assert_allclose(kernel.mean_square_slope(wind), 0.003 + 0.0035 * wind, rtol=1e-12)
+
+    def test_mixture_specular_and_tail(self):
+        """s2_aeronet_2026: (1 - f) / (pi s2) + f / (pi st2) at the specular point, far above the Gaussian in the tail."""
+        kernel = Kernel.__new__(Kernel)
+        kernel.use_p_slope = True
+        sza, vza, azi = self._angles()
+        kernel.slope_stats = 'cm_iso'
+        s2_cm = kernel.mean_square_slope(3.)
+        gauss_far = kernel.p_slope(sza, vza + 50., azi, sigma2=s2_cm, monoview=True).values[0]
+        kernel.slope_stats = 's2_aeronet_2026'
+        s2 = kernel.mean_square_slope(3.)
+        spec = kernel.p_slope(sza, vza, azi, sigma2=s2, monoview=True)
+        np.testing.assert_allclose(spec.values[0], 0.9 / (np.pi * s2) + 0.1 / (np.pi * 0.08), rtol=1e-10)
+        assert np.isnan(spec.values[1, 1])
+        # facet tilt 25 deg: the tail dominates (Gaussian exp(-0.217 / 0.018) ~ 7e-6)
+        far = kernel.p_slope(sza, vza + 50., azi, sigma2=s2, monoview=True).values[0]
+        assert (far > 100 * gauss_far).all()
+
+    def test_unknown_slope_stats(self):
+        with pytest.raises(ValueError, match='slope_stats'):
+            Kernel(SimpleNamespace(raster=None), None, None, None, slope_stats='bh2006')
+
+    @pytest.mark.parametrize('name, cm_kwargs', [
+        ('cm_iso', dict(stats='cm_iso', sigma2_coef=(0.586 / 195.3, 1. / 195.3))),
+        ('s2_aeronet_2026', dict(preset='s2_aeronet_2026')),
+    ])
+    def test_against_coxmunk(self, name, cm_kwargs):
+        """Same density as the coxmunk package (Pdist / cos^4 thetaN) over a range of geometries and winds."""
+        coxmunk = pytest.importorskip('coxmunk')
+        kernel = Kernel.__new__(Kernel)
+        kernel.use_p_slope = True
+        kernel.slope_stats = name
+        sza_, vza_, azi_ = np.meshgrid([20., 40.], np.linspace(0., 60., 7), np.linspace(0., 180., 7), indexing='ij')
+        da = lambda a: xr.DataArray(a.reshape(2, -1), dims=('y', 'x'))
+        for ws in (1., 4., 10.):
+            ours = kernel.p_slope(da(sza_), da(vza_), da(azi_), sigma2=kernel.mean_square_slope(ws),
+                                  monoview=True).values
+            sg = coxmunk.sunglint(sza=sza_, vza=vza_, azi=azi_)
+            _, _, _, pdist = sg.sunglint(ws=ws, shadow=False, slope=True, **cm_kwargs)
+            cos_n = kernel.mu_N(da(sza_), da(vza_), da(azi_), monoview=True).values
+            np.testing.assert_allclose(ours, pdist.reshape(2, -1) / cos_n ** 4, rtol=1e-9)
+
 
 # ============================================================
 # Tests conv_mapping

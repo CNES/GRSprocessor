@@ -27,6 +27,14 @@ Dates are given for tagged releases only.
   `upward_radiance_transmittance_v3.nc`; third argument of the builder: folder of the OSOAA runs.
 
 ### Added
+- Slope statistics of the sunglint normalisation (branch `feature/wind_and_current`), `settings: slope_stats` and
+  argument of `Process.execute`, used when `p_slope` is on: `'cm_iso'` (default, isotropic Cox-Munk Gaussian
+  (U + 0.586) / 195.3, products unchanged) or `'s2_aeronet_2026'` (Gaussian core 0.003 + 0.0035 U plus 10 % of wide
+  slopes of mean square slope 0.08, fitted on Sentinel-2 matchups at AERONET-OC sites; preset of the same name of the
+  coxmunk package >= 1.6, whose GRSprocessor check found about 50 times the Gaussian density at facet tilts of
+  21-25 deg). `grs_kernel.SLOPE_STATS`, `Kernel.mean_square_slope` (core mean square slope from the wind, used by
+  `aerosol_visible_chunk`, `final_process_chunk` and `rugosity_est_chunk`); product attribute `p_slope` is the
+  statistics name (`'cox_munk_iso'` unchanged for `cm_iso`); tests against coxmunk 1.8.
 - Option of the water-vapour absorption (roadmap 2027, WP4), `settings: h2o_absorption` and argument of
   `Process.execute`: `'band_mean'` (default, products unchanged) uses one H2O optical thickness per REPTRAN fine
   band, whose `exp(-m tau)` absorbs too much where the lines saturate (against libRadtran, absorbed fraction of
