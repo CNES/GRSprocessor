@@ -54,9 +54,14 @@ Dates are given for tagged releases only.
   of Lake Erie (ice kept) and Rio de la Plata (turbid plume no longer flagged).
 
 ### Changed
-- Requires GRSdriver >= 2.1.1 (was 2.0.4): 2.1 is the first version reading the Level-1 products in place from
+- Requires GRSdriver >= 2.2 (was 2.0.4): 2.1 is the first version reading the Level-1 products in place from
   a bucket (`GRSdriver.remote`), used by the URL inputs above; 2.1.1 gives the Landsat relative azimuth in the
-  convention of Sentinel-2 (`(vaa - saa) % 360`), needed by the Landsat sunglint fix below.
+  convention of Sentinel-2 (`(vaa - saa) % 360`), needed by the Landsat sunglint fix below; 2.2 fits the
+  Sentinel-2 viewing angles of each band and detector as planes on the view-vector components instead of the
+  zenith and azimuth (errors up to 0.3 deg near nadir, view change across the detector boundaries underestimated
+  by 8-11 %) and puts the angle-grid nodes on the 5000 m step. The Sentinel-2 products change slightly: `vza`
+  and `raa` (most near nadir and at the detector boundaries, so the sunglint geometry and the detector
+  stripes), and `sza` a little.
 - `grs`: `error.log` is written next to `log_file.log` in the output folder (was the current folder, where
   the runs started from the same folder overwrote each other's error log).
 - Faster processing, same products (bit-identical L2A on a Sentinel-2 tile; `execute` about 295 s ->
