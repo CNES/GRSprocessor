@@ -68,9 +68,15 @@ jobs:
 # =============================================================================
 # PR opened / updated / merged -> GitLab Merge Request
 # No branch mirroring here: the source branch is a feature/* branch already
-# kept in sync by mirror-feature-push above. This job only ensures a GitLab
+# kept in sync by mirror-branch-push above. This job only ensures a GitLab
 # MR exists, as soon as the GitHub PR is opened rather than only once it's
-# merged. The GitLab API call is idempotent (a 409 "already exists" is
+# merged. The push and the PR are separate events (separate runs, so no
+# `needs:`): the job first waits until the mirror has created the branch on
+# GitLab (up to MIRROR_WAIT seconds), otherwise GitLab refuses the MR (HTTP
+# 400, source branch does not exist). Only its existence is checked: the
+# mirror rewrites the history (LFS files stripped by git filter-repo), so the
+# GitLab commits never have the GitHub SHAs; later pushes reach the MR
+# through the mirror by themselves. The GitLab API call is idempotent (a 409 "already exists" is
 # treated as a no-op), so re-running it on every synchronize/reopened/merge
 # is safe.
 # =============================================================================
@@ -89,6 +95,7 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          MIRROR_WAIT: '900'
         run: |
           set -euo pipefail
 
@@ -102,6 +109,30 @@ jobs:
           }
           SRC_BRANCH="$(map_branch "$SRC_BRANCH")"
           TGT_BRANCH="$(map_branch "$TGT_BRANCH")"
+
+          # Wait for mirror-branch-push (run of the push event) to create the branch on GitLab.
+          # A merged PR (closed event) is not waited for: its MR already exists.
+          if [ "${{ github.event.action }}" != "closed" ]; then
+            API="https://gitlab.cnes.fr/api/v4/projects/${GITLAB_PROJECT//\//%2F}"
+            BRANCH_ENC=$(jq -rn --arg b "$SRC_BRANCH" '$b|@uri')
+            START=$(date +%s)
+            while :; do
+              GL_SHA=$(curl -s --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+                "${API}/repository/branches/${BRANCH_ENC}" | jq -r '.commit.id // empty' || true)
+              if [ -n "${GL_SHA}" ]; then
+                echo "GitLab branch ${SRC_BRANCH} exists (at ${GL_SHA})."
+                break
+              fi
+              if [ $(( $(date +%s) - START )) -ge "${MIRROR_WAIT}" ]; then
+                echo "GitLab branch ${SRC_BRANCH} still missing after ${MIRROR_WAIT} s." \
+                     "Is it a feature/, release/, hotfix/ or bugfix/ branch," \
+                     "mirrored by mirror-branch-push? Re-run this job once the mirror is done."
+                exit 1
+              fi
+              echo "Waiting for the mirror to create ${SRC_BRANCH} on GitLab..."
+              sleep 15
+            done
+          fi
 
           PAYLOAD=$(jq -n \
             --arg src "$SRC_BRANCH" \
