@@ -19,7 +19,7 @@ bands are three independent retrievals of the same wind: their agreement tests t
 
 Usage (from the worktree root; needs the ``off`` run of research/slope_stats.py):
     ~/.local/bin/runjob -m 10G -n wind_gap -f -- /bin/bash -c 'cd <worktree> && \\
-        PYTHONPATH=$PWD:$PWD/../GRSdriver ~/anaconda3/envs/py12/bin/python -u research/wind_from_gap.py 55KDV_20161115'
+        PYTHONPATH=$PWD:$PWD/../GRSdriver_2.2.0 ~/anaconda3/envs/py12/bin/python -u research/wind_from_gap.py 55KDV_20161115'
 Outputs in /data/grs/cache/research/slope_stats/<scene>/: wind_gap_segments.csv, wind_gap.png.
 """
 import sys
@@ -34,9 +34,11 @@ import slope_stats as ss  # noqa: E402  (scene from the command line, paths, L1C
 
 sys.path.insert(1, str(ss.REPO.parent.parent / 'vrtc' / 'coxmunk'))
 from coxmunk import sunglint  # noqa: E402
+from coxmunk.water import refractive_index  # noqa: E402
 
-#: bands of the retrieval: driver index, refractive index of water (Hale and Querry 1973)
-BANDS = {1610: dict(idx=11, m=1.317), 2190: dict(idx=12, m=1.29), 865: dict(idx=8, m=1.329)}
+#: bands of the retrieval: driver index, refractive index of sea water (coxmunk.water.refractive_index, Harmel et al.
+#: 2018 composite, 20 degC, 33 PSU: 1.320, 1.2995, 1.333; formerly Hale and Querry 1973: 1.317, 1.29, 1.329)
+BANDS = {wl: dict(idx=idx, m=float(refractive_index(wl))) for wl, idx in ((1610, 11), (2190, 12), (865, 8))}
 #: glint sources: B11 from the GRSprocessor BRDFg (atmosphere and AOT of the run removed) and every band as TOA - a
 SOURCES = [('BRDFg', 1610), ('B11', 1610), ('B12', 2190), ('B8A', 865)]
 STATS = {'cm_iso': dict(stats='cm_iso', sigma2_coef=(0.586 / 195.3, 1. / 195.3)),

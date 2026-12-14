@@ -15,7 +15,7 @@ Runs (cached in /data/grs/cache/research/slope_stats/<scene>/<name>.nc; delete a
 
 Usage (from the worktree root, memory-capped; one process per run, the memory grows from run to run):
     ~/.local/bin/runjob -m 14G -n slope_stats -- /bin/bash -c 'cd <worktree> && \\
-        while PYTHONPATH=$PWD:$PWD/../GRSdriver_8891eb0 ~/anaconda3/envs/py12/bin/python -u research/slope_stats.py \\
+        while PYTHONPATH=$PWD:$PWD/../GRSdriver_2.2.0 ~/anaconda3/envs/py12/bin/python -u research/slope_stats.py \\
         55KDV_20161115 --one-run; [ $? -eq 3 ]; do :; done'
 """
 import glob
