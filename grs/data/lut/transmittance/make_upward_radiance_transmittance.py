@@ -20,12 +20,20 @@ Sources:
   2 km, Rayleigh optical thickness at 1015.2 hPa, 60 Gauss angles, OPAC scattering matrices of mopsmap_tbx
   (``AER.Model`` 4), relative humidity 70 %; the settings of each run are in the attributes of its OSOAA file. The
   runs of the June-July 2023 set (/data/vrtc/lut/atmo_full) reproduce it within 2e-5 at 400-500 nm (a few angles
-  up to 0.8 % at 800 nm) and a rerun with OSOAA_profile 0ea4be9 (2026-12) within 7e-4. Checks: the dependence on the solar zenith angle and on the azimuth is small (max - min over them:
-  0.08 % at nadir, 0.3 % at vza 30, < 1 % up to vza 60; 5 % only at vza 85 with aot_ref 1.5 at 350 nm); in the
-  Rayleigh limit (aot_ref 0.001) close to exp(-tau_r / 2 mu_v) (Gordon's diffuse transmittance): +0.4 % at nadir,
-  +0.8 % at vza 30 at 400 nm, < 0.3 % at 500-800 nm (Ttot_Ed(vza)^1.05: +1.4 % at nadir, +1.9 % at vza 30). Models
-  COAV, DESE, MACL, MAPO, COPO, URBA, ARCT, ANTA: no WASO. The exponent gamma that maps Ttot_Ed(vza) on Ttot_Lu
-  depends on the model (median 1.04 URBA to 1.14 MACL for aot_ref >= 0.1, wl <= 1000 nm, vza <= 60).
+  up to 0.8 % at 800 nm) and a rerun with OSOAA_profile 0ea4be9 (2026-12) within 7e-4. That set has the bright-bottom
+  runs of COAV, DESE, MACL and URBA at 400-900, 1600, 2200 and 2400 nm only (``opac_osoaa_water_bottom_albedo_1_lut.nc``
+  is lost); the missing ones of the models of this table (ARCT at its 10 wavelengths; COAV, DESE, MACL and URBA at
+  350, 1000 and 2500 nm: 198 runs) were made on 2026-12-14 with the script of the WASO runs (RTxploitation c1536a8,
+  OSOAA_profile executable of the WASO runs) and reproduce the source within 0.005 % up to vza 60 (median 0), but
+  for ARCT at 500 and 600 nm at sza 30 and 50 only (up to 0.13 and 0.54 %) and at 2500 nm beyond vza 60 (up to 1.9 %
+  at vza 89, sza 70-80): at most 0.03 % after the mean over sza and azimuth. Every model of the table thus has its
+  pair of runs in /data/vrtc/lut/atmo_full. Checks: the dependence on the solar zenith angle and on the azimuth is
+  small (max - min over them: 0.08 % at nadir, 0.3 % at vza 30, < 1 % up to vza 60; 5 % only at vza 85 with aot_ref
+  1.5 at 350 nm); in the Rayleigh limit (aot_ref 0.001) close to exp(-tau_r / 2 mu_v) (Gordon's diffuse
+  transmittance): +0.4 % at nadir, +0.8 % at vza 30 at 400 nm, < 0.3 % at 500-800 nm (Ttot_Ed(vza)^1.05: +1.4 % at
+  nadir, +1.9 % at vza 30). Models COAV, DESE, MACL, MAPO, COPO, URBA, ARCT, ANTA: no WASO. The exponent gamma that
+  maps Ttot_Ed(vza) on Ttot_Lu depends on the model (median 1.04 URBA to 1.14 MACL for aot_ref >= 0.1, wl <= 1000 nm,
+  vza <= 60).
 - WASO (``WASO_rh0``): the same pair of OSOAA runs, ``osoaa_atmo_full_*_aerWASO_rh0_*_ws2_*.nc`` (LUT runs of
   2025-04) and ``osoaa_water_bottom_albedo_1_*_aerWASO_rh0_*_ws2_*.nc`` (2026-12, every setting copied from the LUT
   run but the bottom: RTxploitation ``case_study/aerosol/run_osoaa_bottom_albedo_1.py``), in the folder given as
