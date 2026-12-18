@@ -221,7 +221,18 @@ def _coord_encoding():
 
 
 def _package_version(name):
-    '''Installed version of the distribution `name` (from its metadata, without importing it); 'unknown' if absent.'''
+    '''
+    Version of the package `name` that this process runs: ``__version__`` of the module if it is already imported,
+    else the version of the installed distribution (from its metadata, without importing it); 'unknown' if absent.
+
+    The metadata alone is wrong for code put first on ``PYTHONPATH`` (pinned worktree) or for an editable install
+    that changed version since it was installed: it gives the version of the last ``pip install``.
+    '''
+    import sys
+    module = sys.modules.get(name)
+    module_version = getattr(module, '__version__', None)
+    if module_version:
+        return str(module_version)
     from importlib.metadata import version, PackageNotFoundError
     try:
         return version(name)

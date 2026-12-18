@@ -403,6 +403,33 @@ class TestPackageVersion:
 
         assert result == "unknown"
 
+    def test_imported_module_version_wins_over_metadata(self):
+        """The version of the imported module, not the metadata of the last install (pinned or editable code)."""
+
+        module = MagicMock(__version__="2.2.0")
+        with patch.dict("sys.modules", {"mon-paquet": module}), patch(
+            "importlib.metadata.version",
+            return_value="2.0.4",
+        ) as mock_version:
+
+            result = _package_version("mon-paquet")
+
+        assert result == "2.2.0"
+        mock_version.assert_not_called()
+
+    def test_metadata_if_module_has_no_version(self):
+        """Falls back to the metadata if the imported module has no __version__."""
+
+        module = MagicMock(spec=[])
+        with patch.dict("sys.modules", {"mon-paquet": module}), patch(
+            "importlib.metadata.version",
+            return_value="1.2.3",
+        ):
+
+            result = _package_version("mon-paquet")
+
+        assert result == "1.2.3"
+
 # ============================================================
 # Test _reset_encodingg
 # ============================================================
