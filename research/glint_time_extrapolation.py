@@ -30,6 +30,7 @@ water = np.isfinite(off.Rrs.sel(wl=865).values)
 dj = ss.direction_jumps(prod, 2190) > 0.005
 near = uniform_filter(np.pad(dj, ((0, 0), (0, 1))).astype(float), (1, 3 * BOX)) > 0
 ok = water & ~near
+ok &= uniform_filter(water.astype(float), 2 * BOX + 1) > 0.999   # no land within 300 m (high-pass box)
 ok[:, :BOX] = ok[:, -BOX:] = False
 ok[:BOX] = ok[-BOX:] = False
 
