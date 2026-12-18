@@ -69,14 +69,10 @@ and the total (direct + diffuse) transmittance used to bring the water signal to
 .. math::
 
    T_{tot}(\lambda) = T_{\downarrow}(\lambda; \theta_s, \tau_{ref})\;
-   t_{\uparrow}(\lambda; \bar\theta_v, \tau_{ref})\; T_g(\lambda)
+   T_{\downarrow}(\lambda; \bar\theta_v, \tau_{ref})^{1.05}\; T_g(\lambda)
 
-where :math:`T_{\downarrow}` is the LUT transmittance of the downward irradiance (``Ttot_Ed``),
-:math:`t_{\uparrow}` the transmittance of the upward water-leaving radiance (``Ttot_Lu``, OSOAA, mixed over the
-aerosol models like :math:`T_{\downarrow}`; ``settings: upward_transmittance: 'lut'``) and :math:`\bar\theta_v` the
-viewing angle averaged over the bands. With ``upward_transmittance: 'exponent'`` (GRSprocessor <= 3.1.x),
-:math:`t_{\uparrow} = T_{\downarrow}(\lambda; \bar\theta_v, \tau_{ref})^{1.05}`: against ``Ttot_Lu`` this is 0.9 % too
-high at 400 nm and 0.5 % at 500 nm for aot_ref 0.1 (Rrs too low by as much).
+where :math:`T_{\downarrow}` is the LUT transmittance of the downward irradiance (``Ttot_Ed``) and
+:math:`\bar\theta_v` the viewing angle averaged over the bands.
 
 Sunglint
 --------
@@ -226,35 +222,6 @@ config = load_config()
 
 AEROSOL_MODELS = config['settings']['aerosol_models']
 AEROSOL_COMBINATION = config['settings']['aerosol_combination']
-#: upward transmittance of the water-leaving radiance: 'exponent' (default, products unchanged: ``Ttot_Ed(vza) **
-#: 1.05``, GRSprocessor <= 3.1.x) or 'lut' (OSOAA ``Ttot_Lu`` of
-#: ``data/lut/transmittance/upward_radiance_transmittance_v3.nc``)
-UPWARD_TRANSMITTANCE = config['settings'].get('upward_transmittance', 'exponent')
-UPWARD_TRANSMITTANCES = ('lut', 'exponent')
-#: exponent of the former approximation of the upward transmittance
-TLU_EXPONENT = 1.05
-
-
-@functools.lru_cache(maxsize=1)
-def upward_transmittance_lut():
-    '''
-    Transmittance of the upward water-leaving radiance (``Ttot_Lu``: model x aot_ref x wl x vza), shipped with the
-    package (built by ``data/lut/transmittance/make_upward_radiance_transmittance.py``).
-    '''
-    from importlib.resources import files
-    path = files('grs.data.lut.transmittance') / 'upward_radiance_transmittance_v3.nc'
-    return xr.open_dataset(path).Ttot_Lu.load()
-
-
-def _upward_transmittance_values(kernel, Ttot_Ed_lut):
-    '''
-    Values of the upward transmittance table of `kernel` on the nodes of `Ttot_Ed_lut` (``trans_up_lut``, set by
-    `Kernel.lut_preparation`); ``Ttot_Ed ** 1.05`` for a kernel without it (tables set by hand, GRSprocessor <= 3.1.x).
-    '''
-    t_up = getattr(kernel, 'trans_up_lut', None)
-    if t_up is None:
-        return Ttot_Ed_lut.values ** TLU_EXPONENT
-    return np.asarray(t_up.values if hasattr(t_up, 'values') else t_up)
 
 # arrays smaller than this (bytes) are loaded in memory once instead of being recomputed by every block
 _SMALL_ARRAY_BYTES = 512 * 2 ** 20
@@ -498,10 +465,6 @@ class Kernel():
 
         self.wl_true = prod.raster.wl_true
         self.pressure_ref = 101320.
-        if UPWARD_TRANSMITTANCE not in UPWARD_TRANSMITTANCES:
-            raise ValueError(f'upward_transmittance must be one of {UPWARD_TRANSMITTANCES}, '
-                             f'not {UPWARD_TRANSMITTANCE!r}')
-        self.upward_transmittance = UPWARD_TRANSMITTANCE
 
         if 'S2' in prod.sensor:
             self.monoview = False
@@ -730,19 +693,6 @@ class Kernel():
         # clean up the xarray DataArray object:
         self.trans_aero_lut = self.trans_aero_lut.squeeze().reset_coords(drop=True)
 
-        # upward transmittance of the water-leaving radiance on the same nodes (angles on the sza axis of
-        # trans_aero_lut, read at the viewing angles), same model mixture and interpolations
-        if getattr(self, 'upward_transmittance', UPWARD_TRANSMITTANCE) == 'lut':
-            t_up = upward_transmittance_lut().sel(model=aerosol_combination.model.values)
-            t_up = t_up.interp(vza=[*sza_, *vza_]).rename(vza='sza')
-            t_up = (t_up * aerosol_combination).sum('model')
-            t_up = t_up.interp(aot_ref=aot_refs, method='quadratic').interp(wl=self.wl_true, method='quadratic')
-            t_up = t_up.squeeze().reset_coords(drop=True)
-            self.trans_up_lut = t_up.transpose(
-                *[d for d in self.trans_aero_lut.Ttot_Ed.dims if d in t_up.dims]).astype(np.float32)
-        else:
-            self.trans_up_lut = self.trans_aero_lut.Ttot_Ed ** TLU_EXPONENT
-
         # ----------------------------------------
         # radiance tables on the angles of the image
         # ----------------------------------------
@@ -789,7 +739,6 @@ class Kernel():
 
         # the tables are used by every block: compute them once if they are lazy
         self.trans_aero_lut = _load_small(self.trans_aero_lut)
-        self.trans_up_lut = _load_small(self.trans_up_lut)
         self.Rray = _load_small(self.Rray)
         self.Rdiff_lut = _load_small(self.Rdiff_lut)
         self.aot_lut = _load_small(self.aot_lut)
@@ -1431,7 +1380,7 @@ class Kernel():
            \qquad
            T_{tot}(\lambda) =
            \begin{cases}
-              T_{\downarrow}(\lambda; \theta_s)\, t_{\uparrow}(\lambda; \bar\theta_v)\, T_g(\lambda)
+              T_{\downarrow}(\lambda; \theta_s)\, T_{\downarrow}(\lambda; \bar\theta_v)^{1.05}\, T_g(\lambda)
               & \text{if } R_{corr}(\lambda) \ge R_g(\lambda) \\
               1 & \text{otherwise}
            \end{cases}
@@ -1557,8 +1506,7 @@ class Kernel():
                                      _aot_ref_raster, Nwl, Ny, Nx,
                                      Ttot_Ed_lut.values)
             Tup = _R_._interp_Tlut(self.vzas, _vza_mean, Ttot_Ed_lut.aot_ref.values,
-                                   _aot_ref_raster, Nwl, Ny, Nx,
-                                   _upward_transmittance_values(self, Ttot_Ed_lut))
+                                   _aot_ref_raster, Nwl, Ny, Nx, Ttot_Ed_lut.values ** 1.05)
             Tdown *= Tup
             Tdown *= _Tg_raster
             Ttot_du = Tdown
