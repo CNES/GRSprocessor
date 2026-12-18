@@ -16,47 +16,30 @@ B8A 0.33 / 0.30, B12 0.215 / 0.205.
     ~/.local/bin/runjob -m 14G -n glint_alias -f -- /bin/bash -c 'cd <worktree> && PYTHONPATH=$PWD:$PWD/../GRSdriver_2.2.0 \\
         ~/anaconda3/envs/py12/bin/python -u research/glint_b8a_aliasing_test.py 55KDV_20161115'
 """
-import glob
 import sys
 from pathlib import Path
 
 import numpy as np
-import rasterio
-import xarray as xr
-from rasterio.windows import from_bounds
-from scipy.ndimage import uniform_filter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slope_stats as ss  # noqa: E402
+import glint_tiles as gt  # noqa: E402
 
 MTF_N = {'B08': dict(act=0.235, alt=0.23), 'B8A': dict(act=0.33, alt=0.30), 'B12': dict(act=0.215, alt=0.205)}
-BOX = 15
-M = 3 * BOX
+BOX = gt.BOX            # 300 m high-pass box (swell)
+M = gt.M
 N = 256                         # tile at 20 m
 
 
-def read(band):
-    f = glob.glob(f'{ss.SAFE}/GRANULE/*/IMG_DATA/*_{band}.jp2')[0]
-    with rasterio.open(f) as src:
-        win = from_bounds(*ss.SUBSET[0], transform=src.transform)
-        return src.read(1, window=win).astype(float) / 1e4
-
-
-b08 = read('B08')
-raw = {b: read(b) for b in ('B8A', 'B11', 'B12')}
+b08 = gt.read_band('B08')
+raw = {b: gt.read_band(b) for b in ('B8A', 'B11', 'B12')}
 print(f'{ss.SCENE}: B08 {b08.shape} at 10 m, B8A {raw["B8A"].shape} at 20 m')
 
 # water mask and pixel selection as in the other scripts (20 m grid of the GRS run)
 l1c = ss.load_l1c(band_idx=[12])
-off = xr.open_dataset(ss.OUT / 'off.nc')
-water = np.isfinite(off.Rrs.sel(wl=865).values)
+off, water = gt.load_water()
 assert water.shape == raw['B8A'].shape, (water.shape, raw['B8A'].shape)
-dj = ss.direction_jumps(l1c.prod, 2190) > 0.005
-near = uniform_filter(np.pad(dj, ((0, 0), (0, 1))).astype(float), (1, 3 * BOX)) > 0
-ok = water & ~near
-ok &= uniform_filter(water.astype(float), 2 * BOX + 1) > 0.999
-ok[:, :M] = ok[:, -M:] = False
-ok[:M] = ok[-M:] = False
+ok = gt.selection(l1c.prod, water)
 del l1c
 
 
@@ -92,9 +75,8 @@ def simulate(band, delta, clean=False):
     return shift_fourier(a20, delta, delta) if delta else a20
 
 
-tiles = [(i, j) for i in range(M, ok.shape[0] - N - M, N) for j in range(M, ok.shape[1] - N - M, N)
-         if ok[i:i + N, j:j + N].all()]
-han = np.hanning(N)[:, None] * np.hanning(N)[None, :]
+tiles = gt.tiles(ok, N)
+han = gt.hann(N)
 kfy, kfx = np.meshgrid(np.fft.fftfreq(N), np.fft.fftfreq(N), indexing='ij')
 fr = np.hypot(kfx, kfy)
 BINS = [0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5]

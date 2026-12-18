@@ -19,15 +19,15 @@ import sys
 from pathlib import Path
 
 import numpy as np
-import xarray as xr
 from scipy.ndimage import uniform_filter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slope_stats as ss  # noqa: E402
+import glint_tiles as gt  # noqa: E402
 
 T = {865: 2.055, 1610: 1.468, 2190: 2.085}   # s after B02 (Binet et al. 2022 Table 2)
 F_TIME = (T[865] - T[1610]) / (T[2190] - T[1610])
-BOX = 15
+BOX = gt.BOX            # 300 m high-pass box (swell)
 
 l1c = ss.load_l1c(band_idx=[8, 11, 12])
 prod = l1c.prod
@@ -35,15 +35,9 @@ toa = {}
 for w in T:
     a = prod.bands.sel(wl=w, method='nearest').values.astype(float)
     toa[w] = np.where(np.isfinite(a), a, np.nanmedian(a))
-off = xr.open_dataset(ss.OUT / 'off.nc')
-water = np.isfinite(off.Rrs.sel(wl=865).values)
-dj = ss.direction_jumps(prod, 2190) > 0.005
-near = uniform_filter(np.pad(dj, ((0, 0), (0, 1))).astype(float), (1, 3 * BOX)) > 0
-M = 3 * BOX
-ok = water & ~near
-ok &= uniform_filter(water.astype(float), 2 * BOX + 1) > 0.999   # no land within 300 m (high-pass box)
-ok[:, :M] = ok[:, -M:] = False
-ok[:M] = ok[-M:] = False
+off, water = gt.load_water()
+M = gt.M
+ok = gt.selection(prod, water)
 
 lp = {w: uniform_filter(a, BOX) for w, a in toa.items()}
 hp = {w: toa[w] - lp[w] for w in T}

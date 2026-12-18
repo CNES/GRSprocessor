@@ -21,18 +21,18 @@ import sys
 from pathlib import Path
 
 import numpy as np
-import xarray as xr
 from scipy.ndimage import uniform_filter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slope_stats as ss  # noqa: E402
+import glint_tiles as gt  # noqa: E402
 
 WL = (865, 1610, 2190)
 T = {865: 2.055, 1610: 1.468, 2190: 2.085}
 F_TIME = (T[865] - T[1610]) / (T[2190] - T[1610])
 MTF_N = {865: dict(act=0.33, alt=0.30), 1610: dict(act=0.18, alt=0.195), 2190: dict(act=0.215, alt=0.205)}
-BOX = 15
-M = 3 * BOX
+BOX = gt.BOX            # 300 m high-pass box (swell)
+M = gt.M
 NOISE = 5e-4
 
 l1c = ss.load_l1c(band_idx=[8, 11, 12])
@@ -41,14 +41,8 @@ toa = {}
 for w in WL:
     a = prod.bands.sel(wl=w, method='nearest').values.astype(float)
     toa[w] = np.where(np.isfinite(a), a, np.nanmedian(a))
-off = xr.open_dataset(ss.OUT / 'off.nc')
-water = np.isfinite(off.Rrs.sel(wl=865).values)
-dj = ss.direction_jumps(prod, 2190) > 0.005
-near = uniform_filter(np.pad(dj, ((0, 0), (0, 1))).astype(float), (1, 3 * BOX)) > 0
-ok = water & ~near
-ok &= uniform_filter(water.astype(float), 2 * BOX + 1) > 0.999   # no land within 300 m (high-pass box)
-ok[:, :M] = ok[:, -M:] = False
-ok[:M] = ok[-M:] = False
+off, water = gt.load_water()
+ok = gt.selection(prod, water)
 
 
 def mtf1d(f, mtf_n, shape):
@@ -89,7 +83,7 @@ for shape in ('gauss', 'sinc_gauss'):
 
 # 1. cross spectra
 N = 256
-han = np.hanning(N)[:, None] * np.hanning(N)[None, :]
+han = gt.hann(N)
 S = {}
 cnt = 0
 for i in range(M, ok.shape[0] - N - M, N):

@@ -13,49 +13,31 @@ focal plane (it then biases the ratio towards the band of the witness's own plan
     ~/.local/bin/runjob -m 12G -n glint_spec -f -- /bin/bash -c 'cd <worktree> && PYTHONPATH=$PWD:$PWD/../GRSdriver_2.2.0 \\
         ~/anaconda3/envs/py12/bin/python -u research/glint_b8a_b12_specific.py 55KDV_20161115'
 """
-import glob
 import sys
 from pathlib import Path
 
 import numpy as np
-import rasterio
-import xarray as xr
-from rasterio.windows import from_bounds
-from scipy.ndimage import uniform_filter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slope_stats as ss  # noqa: E402
+import glint_tiles as gt  # noqa: E402
 
-BOX = 15
-M = 3 * BOX
+BOX = gt.BOX            # 300 m high-pass box (swell)
+M = gt.M
 N = 256
 BANDS = ('B05', 'B06', 'B07', 'B8A', 'B11', 'B12')
 WITNESS = ('B05', 'B06', 'B07', 'B11')
 T = {'B05': 1.269, 'B06': 1.525, 'B07': 1.79, 'B8A': 2.055, 'B11': 1.468, 'B12': 2.085}
 
 
-def read(band):
-    f = glob.glob(f'{ss.SAFE}/GRANULE/*/IMG_DATA/*_{band}.jp2')[0]
-    with rasterio.open(f) as src:
-        win = from_bounds(*ss.SUBSET[0], transform=src.transform)
-        return src.read(1, window=win).astype(float) / 1e4
-
-
-raw = {b: read(b) for b in BANDS}
+raw = {b: gt.read_band(b) for b in BANDS}
 l1c = ss.load_l1c(band_idx=[12])
-off = xr.open_dataset(ss.OUT / 'off.nc')
-water = np.isfinite(off.Rrs.sel(wl=865).values)
-dj = ss.direction_jumps(l1c.prod, 2190) > 0.005
-near = uniform_filter(np.pad(dj, ((0, 0), (0, 1))).astype(float), (1, 3 * BOX)) > 0
-ok = water & ~near
-ok &= uniform_filter(water.astype(float), 2 * BOX + 1) > 0.999
-ok[:, :M] = ok[:, -M:] = False
-ok[:M] = ok[-M:] = False
+off, water = gt.load_water()
+ok = gt.selection(l1c.prod, water)
 del l1c
 
-tiles = [(i, j) for i in range(M, ok.shape[0] - N - M, N) for j in range(M, ok.shape[1] - N - M, N)
-         if ok[i:i + N, j:j + N].all()]
-han = np.hanning(N)[:, None] * np.hanning(N)[None, :]
+tiles = gt.tiles(ok, N)
+han = gt.hann(N)
 fy, fx = np.meshgrid(np.fft.fftfreq(N), np.fft.fftfreq(N), indexing='ij')
 fr = np.hypot(fx, fy)
 BINS = [0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5]

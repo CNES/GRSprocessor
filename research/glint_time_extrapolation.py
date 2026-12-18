@@ -17,22 +17,17 @@ from scipy.ndimage import uniform_filter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slope_stats as ss  # noqa: E402
+import glint_tiles as gt  # noqa: E402
 
 T = {490: 0., 560: 0.527, 665: 1.005, 865: 2.055, 1610: 1.468, 2190: 2.085}   # s after B02 (ESA table, Binet et al. 2022 Table 2)
-BOX = 15                  # 300 m high-pass box (swell)
+BOX = gt.BOX            # 300 m high-pass box (swell)
 
 l1c = ss.load_l1c(band_idx=[1, 2, 3, 8, 11, 12])
 prod = l1c.prod
 toa = {int(w): prod.bands.sel(wl=w, method='nearest').values.astype(float) for w in T}
-off = __import__('xarray').open_dataset(ss.OUT / 'off.nc')
-water = np.isfinite(off.Rrs.sel(wl=865).values)
+off, water = gt.load_water()
 # one detector strip far from the boundaries: B12 direction jumps (any band) excluded with a margin
-dj = ss.direction_jumps(prod, 2190) > 0.005
-near = uniform_filter(np.pad(dj, ((0, 0), (0, 1))).astype(float), (1, 3 * BOX)) > 0
-ok = water & ~near
-ok &= uniform_filter(water.astype(float), 2 * BOX + 1) > 0.999   # no land within 300 m (high-pass box)
-ok[:, :BOX] = ok[:, -BOX:] = False
-ok[:BOX] = ok[-BOX:] = False
+ok = gt.selection(prod, water, margin=BOX)
 
 
 def hp(a):

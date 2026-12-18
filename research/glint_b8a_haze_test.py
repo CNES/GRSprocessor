@@ -17,54 +17,34 @@ B02-B04 are 10 m bands, averaged 2 x 2 to the 20 m grid. Also per tile: the B8A 
     ~/.local/bin/runjob -m 12G -n glint_haze -f -- /bin/bash -c 'cd <worktree> && PYTHONPATH=$PWD:$PWD/../GRSdriver_2.2.0 \\
         ~/anaconda3/envs/py12/bin/python -u research/glint_b8a_haze_test.py 55KDV_20161115'
 """
-import glob
 import sys
 from pathlib import Path
 
 import numpy as np
-import rasterio
-import xarray as xr
-from rasterio.windows import from_bounds
 from scipy.ndimage import uniform_filter
 from scipy.stats import spearmanr
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slope_stats as ss  # noqa: E402
+import glint_tiles as gt  # noqa: E402
 
-BOX = 15
-M = 3 * BOX
+BOX = gt.BOX            # 300 m high-pass box (swell)
+M = gt.M
 N = 256
 BANDS = ('B02', 'B03', 'B04', 'B8A', 'B11', 'B12')
 OTHERS = ('B02', 'B03', 'B04', 'B11')
 
 
-def read(band):
-    f = glob.glob(f'{ss.SAFE}/GRANULE/*/IMG_DATA/*_{band}.jp2')[0]
-    with rasterio.open(f) as src:
-        win = from_bounds(*ss.SUBSET[0], transform=src.transform)
-        a = src.read(1, window=win).astype(float) / 1e4
-    if a.shape[0] == 4500:                       # 10 m band: 2 x 2 mean to 20 m
-        a = a.reshape(2250, 2, 2700, 2).mean((1, 3))
-    return a
-
-
-raw = {b: read(b) for b in BANDS}
+raw = {b: gt.read_band(b, to20=True) for b in BANDS}
 l1c = ss.load_l1c(band_idx=[12])
-off = xr.open_dataset(ss.OUT / 'off.nc')
-water = np.isfinite(off.Rrs.sel(wl=865).values)
-dj = ss.direction_jumps(l1c.prod, 2190) > 0.005
-near = uniform_filter(np.pad(dj, ((0, 0), (0, 1))).astype(float), (1, 3 * BOX)) > 0
-ok = water & ~near
-ok &= uniform_filter(water.astype(float), 2 * BOX + 1) > 0.999
-ok[:, :M] = ok[:, -M:] = False
-ok[:M] = ok[-M:] = False
+off, water = gt.load_water()
+ok = gt.selection(l1c.prod, water)
 del l1c
 aot = off.aot550.values if 'aot550' in off else None
 aot_lp = uniform_filter(np.nan_to_num(aot, nan=np.nanmedian(aot)), 15) if aot is not None else None
 
-tiles = [(i, j) for i in range(M, ok.shape[0] - N - M, N) for j in range(M, ok.shape[1] - N - M, N)
-         if ok[i:i + N, j:j + N].all()]
-han = np.hanning(N)[:, None] * np.hanning(N)[None, :]
+tiles = gt.tiles(ok, N)
+han = gt.hann(N)
 fy, fx = np.meshgrid(np.fft.fftfreq(N), np.fft.fftfreq(N), indexing='ij')
 fr = np.hypot(fx, fy)
 BINS = [0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5]
