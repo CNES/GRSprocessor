@@ -119,7 +119,10 @@ Dates are given for tagged releases only.
   an editable install or a worktree first on `PYTHONPATH` (pinned batches), the metadata was stale: the products
   of 30TWT and 31TGJ (2026-11/12), made with GRSdriver 2.1.1, report 2.0.4. GRSdriver computes the viewing and
   solar angles, and 2.2 changed those of Sentinel-2, so the attribute must say which code ran. `_package_version`
-  takes the `__version__` of the module if it is imported, else the metadata as before.
+  takes the `__version__` of the module if it is imported, else the metadata as before. New attribute
+  `GRSdriver_version_from` (`module` or `metadata`): only the products that have it carry a reliable
+  `GRSdriver_version`, and grstbx and GRSl2bgen put GRSdriver in `processing:software` of the STAC items only for
+  them.
 - Negative Rrs flag (`neg_rrs`) moved from bit 18 to bit 23 and set with a bitwise OR: bit 18 is also the Landsat
   `l1_snow` bit, and the addition carried into bit 19 (`l1_clear`) for a snow pixel with a negative Rrs. Readers of
   the `neg_rrs` bit of earlier products: bit 18 (the names are in the `flag_names` attribute of `flags`).
