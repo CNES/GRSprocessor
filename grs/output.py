@@ -120,6 +120,7 @@ one after the other on the same object.
 '''
 import os
 import shutil
+import sys
 import numpy as np
 import xarray as xr
 import logging
@@ -221,7 +222,17 @@ def _coord_encoding():
 
 
 def _package_version(name):
-    '''Installed version of the distribution `name` (from its metadata, without importing it); 'unknown' if absent.'''
+    '''
+    Version of the package `name` that this process runs: ``__version__`` of the module if it is already imported,
+    else the version of the installed distribution (from its metadata, without importing it); 'unknown' if absent.
+
+    The metadata alone is wrong for code put first on ``PYTHONPATH`` (pinned worktree) or for an editable install
+    that changed version since it was installed: it gives the version of the last ``pip install``.
+    '''
+    module = sys.modules.get(name)
+    module_version = getattr(module, '__version__', None)
+    if module_version:
+        return str(module_version)
     from importlib.metadata import version, PackageNotFoundError
     try:
         return version(name)
@@ -621,8 +632,12 @@ class L2aProduct():
 
         for key in keys:
             self.l2_prod.attrs[key] = str(self.prod.__dict__[key])
-        # version of the L1C reader
+        # version of the L1C reader (which computes the viewing and solar angles); GRSdriver_version_from marks the
+        # products whose GRSdriver_version is that of the code that ran: before it, the version came from the
+        # metadata of the last install (2.0.4 for the editable install of 2026), so the STAC items leave it out
         self.l2_prod.attrs['GRSdriver_version'] = _package_version('GRSdriver')
+        self.l2_prod.attrs['GRSdriver_version_from'] = (
+            'module' if getattr(sys.modules.get('GRSdriver'), '__version__', None) else 'metadata')
 
         # rename dim for coarse resolution data
         cams_raster = self.cams.raster.rename({"x": "xc", "y": "yc"})

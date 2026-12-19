@@ -238,6 +238,7 @@ class TestL2AProductConstruction:
         assert attrs["abs_gas_file"] == "/tmp/abs_gas.nc"
         assert attrs["water_vapor_transmittance_file"] == "/tmp/water_vapor.nc"
         assert "GRSdriver_version" in attrs
+        assert attrs["GRSdriver_version_from"] in ("module", "metadata")
 
     def test_does_not_modify_native_attributes(self,sample_products):
         """Test that native raster attributes remain unchanged."""
