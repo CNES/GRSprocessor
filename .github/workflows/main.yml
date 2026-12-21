@@ -176,6 +176,11 @@ jobs:
           # under a stable-looking tag without cutting a real release / git tag / PyPI publish).
           if [ -n "${{ inputs.docker_tag }}" ]; then
             export DOCKER_TAG="${{ inputs.docker_tag }}";
+          elif [ "$GITHUB_REF_NAME" = "hotfix/correction_v3.1.1" ]; then
+            # TEMPORARY: exceptional publish of this hotfix under v3.1.2 (no git tag, no PyPI
+            # release) so the Antflow CWL can pin a stable-looking tag while debugging. Revert
+            # once the hotfix is validated and the real v3.1.2 is tagged/merged normally.
+            export DOCKER_TAG=v3.1.2;
           elif [ "$GITHUB_REF_NAME" = "main" ] || [ "$GITHUB_REF_TYPE" = "tag" ]; then
             export DOCKER_TAG=${VERSION_GRS};
           else
