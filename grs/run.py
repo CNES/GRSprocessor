@@ -223,7 +223,7 @@ def main(argv=None):
     log_dir.mkdir(parents=True, exist_ok=True)
     log_files = [log_dir / 'log_file.log', log_dir / 'error.log']
     class_logger.ServiceLogger(log_file=str(log_files[0]), error_log=str(log_files[1]), log_level='INFO',
-                               log_console=False)
+                               log_console=True)
 
     logging.info(f'call grs_process for the following paramater. '
                  f'File: {file}, '

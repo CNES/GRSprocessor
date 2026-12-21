@@ -8,8 +8,8 @@ $schemas:
 $graph:
 - class: Workflow
   id: main
-  label: Antflow CWL Bencher
-  doc: Agregate metrics and generate insight on CWL workflow run
+  label: GRSprocessor CWL
+  doc: Atmospheric correction (GRS) of a Sentinel-2 L1C SAFE product into a L2A GRS product (Zarr store)
   requirements:
     InlineJavascriptRequirement: {}
   inputs:
@@ -51,11 +51,11 @@ $graph:
         no_clobber: no_clobber
         dem_file: retrieve_all/dem_data
       out:
-        [nc]
+        [product]
   outputs:
-    nc:
-      type: File[]
-      outputSource: bench_run/nc
+    product:
+      type: Directory[]
+      outputSource: bench_run/product
 
 - class: CommandLineTool
   id: retrieve_all
@@ -65,8 +65,25 @@ $graph:
   baseCommand: ["/bin/sh", "-c"]
   arguments:
     - position: 1
-      valueFrom: >
-        $('mkdir -p "' + runtime.outdir + '/input" "' + runtime.outdir + '/cams" "' + runtime.outdir + '/dem" && download_from_s3 --bucket "' + inputs.bucket_name + '" --path "' + (inputs.input_file.endsWith("/") ? inputs.input_file : inputs.input_file + "/") + '" --out "' + runtime.outdir + '/input"' + (inputs.cams_file ? ' && download_from_s3 --bucket "' + inputs.bucket_name + '" --path "' + inputs.cams_file + '" --out "' + runtime.outdir + '/cams"' : '') + (inputs.dem_file ? ' && download_from_s3 --bucket "' + inputs.bucket_name + '" --path "' + inputs.dem_file + '" --out "' + runtime.outdir + '/dem"' : ''))
+      valueFrom: |
+        ${
+          var key = inputs.input_file.replace(/\/+$/, '');
+          var safe = key.split('/').pop();
+          if (!/\.SAFE$/.test(safe)) { safe = safe + '.SAFE'; }
+          var out = runtime.outdir;
+          var cmd = 'set -e; cd "' + out + '" && mkdir -p staging cams dem'
+            + ' && download_from_s3 --bucket "' + inputs.bucket_name + '" --path "' + key + '/" --out staging'
+            + ' && mtd=$(find staging -name MTD_MSIL1C.xml -print | head -n 1)'
+            + ' && if [ -n "$mtd" ]; then src=$(dirname "$mtd"); else src=staging; fi'
+            + ' && mv "$src" "' + safe + '"';
+          if (inputs.cams_file) {
+            cmd += ' && download_from_s3 --bucket "' + inputs.bucket_name + '" --path "' + inputs.cams_file + '" --out cams';
+          }
+          if (inputs.dem_file) {
+            cmd += ' && download_from_s3 --bucket "' + inputs.bucket_name + '" --path "' + inputs.dem_file + '" --out dem';
+          }
+          return cmd;
+        }
   hints:
     DockerRequirement:
       dockerPull: artifactory.cnes.fr/platform-incub-docker-prod-local/cwl-processing/cwl_helpers:v1.3.3
@@ -92,7 +109,7 @@ $graph:
     input_data:
       type: Directory
       outputBinding:
-        glob: $(runtime.outdir)/input
+        glob: $(runtime.outdir)/*.SAFE
     cams_data:
       type: ["null", File]
       outputBinding:
@@ -112,11 +129,12 @@ $graph:
   arguments: ["--odir", $(runtime.outdir)]
   hints:
     DockerRequirement:
-      dockerPull: cnes/grsprocessor:dev
+      dockerPull: cnes/grsprocessor:v3.1.1
     ResourceRequirement:
       coresMin: 1
       coresMax: 2
-      ramMax: 10000
+      ramMin: 4000
+      ramMax: 8000
   requirements:
     NetworkAccess:
       networkAccess: true
@@ -131,6 +149,7 @@ $graph:
     EnvVarRequirement:
       envDef:
         GRS_CONFIG: $(runtime.outdir)/grs_config.yml
+        GRS_DATA_ROOT: $(runtime.outdir)/.grsdata
   inputs:
     input_file:
       type: Directory
@@ -157,7 +176,9 @@ $graph:
         prefix: "--dem_file"
         position: 5
   outputs:
-    nc:
-      type: File[]
+    product:
+      # grs writes <odir>/<name>/<name>.zarr (+ log files), <name> being the L1C name with L1C
+      # replaced by L2AGRS (run.set_ofile): no NetCDF file, so the former *.nc glob captured nothing
+      type: Directory[]
       outputBinding:
-        glob: $(runtime.outdir)/**/*.nc
+        glob: $(runtime.outdir)/*L2AGRS*
