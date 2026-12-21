@@ -15,6 +15,15 @@ on:
     branches:
       - main
       - develop
+  workflow_dispatch:
+    inputs:
+      docker_tag:
+        description: >
+          Docker Hub tag to publish cnes/grsprocessor under (e.g. "v3.1.2" to test a fix under a
+          stable tag without cutting a real release: no git tag, no PyPI publish). Leave empty for
+          the normal push-based behaviour (dev / version / main).
+        required: false
+        type: string
 
 
 env:
@@ -162,8 +171,12 @@ jobs:
           echo "VERSION_GRS=${VERSION_GRS}" >> "$GITHUB_ENV"
 
           # Docker Hub tag: the precise version on main (branch or tag), "dev" on every
-          # other branch, so the CWL (grsprocessor.cwl) can pin a real published image.
-          if [ "$GITHUB_REF_NAME" = "main" ] || [ "$GITHUB_REF_TYPE" = "tag" ]; then
+          # other branch, so the CWL (grsprocessor.cwl) can pin a real published image. A manual
+          # workflow_dispatch run can override this with an arbitrary tag (e.g. to test a hotfix
+          # under a stable-looking tag without cutting a real release / git tag / PyPI publish).
+          if [ -n "${{ inputs.docker_tag }}" ]; then
+            export DOCKER_TAG="${{ inputs.docker_tag }}";
+          elif [ "$GITHUB_REF_NAME" = "main" ] || [ "$GITHUB_REF_TYPE" = "tag" ]; then
             export DOCKER_TAG=${VERSION_GRS};
           else
             export DOCKER_TAG=dev;
@@ -180,7 +193,7 @@ jobs:
           echo "Build terminé"
 
       - name: Publication des images sur Docker Hub
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: |
           echo "Logging in to docker.io"
           echo "${{ secrets.DOCKERHUB_TOKEN }}" | podman login docker.io \
