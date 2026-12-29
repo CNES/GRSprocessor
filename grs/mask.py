@@ -24,7 +24,7 @@ Flag bits
 =====  ==============================  ==========================================================================
 bit    name                            meaning
 =====  ==============================  ==========================================================================
-0      ``nodata``                      NaN or crazy value (> 1e3) in the input
+0      ``nodata``                      NaN or crazy value (> 1e3) in the input, or no L1C data (``l1_nodata``)
 1-2    (unused)                        formerly s2cloudless cloud masks (GRS < 3.1), replaced by OmniCloudMask
 3      ``water_swir_visible_index``    (visible - SWIR) / (visible + SWIR) above threshold
 4      ``water_red_visible_index``     (visible - NIR) / (visible + NIR) above threshold (NDWI-like)
@@ -406,15 +406,22 @@ class Masking(Settings):
     # masks: *_step builds the step (and registers the flag names),
     #        the public method runs it alone on the whole image
     # ------------------------------------------------------------------
-    def _nodata_step(self, bitmask=0, name='nodata', description='nodata in input image'):
-        '''Step: flag nodata, i.e. NaN or crazy values (> 1e3) in the band with index 1.'''
+    def _nodata_step(self, bitmask=0, name='nodata', description='nodata in input image',
+                     nodata_band='l1_nodata'):
+        '''Step: flag nodata, i.e. NaN or crazy values (> 1e3) in the band with index 1, and the pixels of
+        the 2-D variable `nodata_band` when the dataset has it (no data of the L1C image, recorded by
+        :class:`grs.product.Product` before it sets the NaN bands to zero).'''
         self._register(bitmask, name, description)
+        aux = (nodata_band,) if nodata_band in self.prod else ()
 
         def fn(t):
             b = t.band(1)
-            _set(t.f, bitmask, np.isnan(b) | (b > 1e3))
+            cond = np.isnan(b) | (b > 1e3)
+            if aux:
+                cond |= t.aux[nodata_band] != 0
+            _set(t.f, bitmask, cond)
 
-        return _Step(fn, [1], 0, ())
+        return _Step(fn, [1], 0, aux)
 
     def _pixel_size(self):
         '''Native pixel size (units of the ``x`` coordinate, m for projected rasters); None if unknown.'''
