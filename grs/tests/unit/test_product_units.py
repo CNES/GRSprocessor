@@ -136,6 +136,36 @@ def test_product_initialization_and_metadata():
         [490, 560, 842],
     )
     assert np.issubdtype(product.raster["wl"].dtype, np.integer)
+    # no NaN in the bands: no L1C no-data
+    np.testing.assert_array_equal(product.raster["l1_nodata"].values, np.zeros((2, 2)))
+
+
+def test_product_records_the_l1c_nodata():
+    '''The L1C pixels without data (NaN of the driver, e.g. outside the swath of a partial copy) are kept in
+    ``l1_nodata`` before the NaN bands are set to zero, for the nodata flag of grs.mask.'''
+    bands = np.ones((3, 2, 2), dtype=np.float32)
+    bands[:, 0, :] = np.nan          # first row: outside the swath
+    dataset = xr.Dataset(
+        data_vars={"bands": (("wl", "y", "x"), bands),
+                   "vza": (("y", "x"), np.full((2, 2), 10.0, dtype=np.float32)),
+                   "sza": (("y", "x"), np.full((2, 2), 30.0, dtype=np.float32)),
+                   "wl_true": (("wl",), np.array([490.0, 560.0, 842.0])),
+                   "wl_to_process": (("wl_process",), np.array([490, 560, 842]))},
+        coords={"wl": [490.5, 560.5, 842.5], "x": [10.0, 11.0], "y": [45.0, 44.0], "wl_process": [0, 1, 2]},
+        attrs={"satellite": "S2A", "acquisition_date": "2024-06-15T10:30:00.000Z"},
+    )
+    rio_mock = MagicMock()
+    rio_mock.transform_bounds.return_value = (10.0, 44.0, 12.0, 46.0)
+    rio_mock.bounds.return_value = (10.0, 44.0, 12.0, 46.0)
+    with (
+        patch.object(Product, "load_auxiliary_data", autospec=True),
+        patch.object(xr.Dataset, "rio", new_callable=lambda: property(lambda self: rio_mock), create=True),
+    ):
+        product = Product(l1c_obj=dataset)
+    np.testing.assert_array_equal(product.raster["l1_nodata"].values, [[1, 1], [0, 0]])
+    assert product.raster["l1_nodata"].dims == ("y", "x")
+    assert not np.isnan(product.raster["bands"].values).any()
+
 
 def test_load_auxilirary_data():
     product = Product.__new__(Product)

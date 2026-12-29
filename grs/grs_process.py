@@ -617,7 +617,7 @@ class Process:
         ocm_device_used = getattr(masking_, 'OCM_device_used', None)
 
         # -- clean up
-        prod.raster = prod.raster.drop_vars(["surfwater"])
+        prod.raster = prod.raster.drop_vars(["surfwater", "l1_nodata"], errors="ignore")
 
         #####################################
         # SUBSET RASTER TO KEEP REQUESTED BANDS

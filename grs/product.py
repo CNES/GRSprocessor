@@ -75,6 +75,10 @@ class Product():
         self.sza_mean = self.raster.sza.mean()
         self.air_mass_mean = 1. / np.cos(np.radians(self.sza_mean)) + 1. / np.cos(np.radians(self.vza_mean))
 
+        # no data of the L1C image (NaN in the band with index 1, as read by the driver: outside the swath,
+        # e.g. a partial copy of an acquisition), kept for the nodata flag (bit 0 of grs.mask) before the
+        # NaN are set to zero; dropped after the masking
+        self.raster['l1_nodata'] = self.raster.bands.isel(wl=1, drop=True).squeeze().isnull().astype(np.uint8)
         # set to zero potential NaN pixels
         self.raster['bands']=self.raster.bands.where(self.raster.bands > 0, 0)
 

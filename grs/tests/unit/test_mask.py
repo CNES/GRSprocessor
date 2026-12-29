@@ -698,3 +698,23 @@ def test_snow_ice_step():
 def test_snow_ice_helper():
     flags = xr.DataArray(np.array([0, 1 << 21, 1 << 22, 1 << 3], dtype=np.uint32))
     np.testing.assert_array_equal(Masking.snow_ice(flags).values, [False, True, True, False])
+
+
+def test_nodata_step_uses_the_l1c_nodata():
+    '''Bands set to zero by grs.product.Product where the L1C has no data: the nodata flag comes from
+    ``l1_nodata`` (partial copy of an acquisition, outside its swath).'''
+    bands = np.full((3, 2, 3), 0.1, dtype=np.float32)
+    bands[:, :, 0] = 0.                        # first column: no L1C data, set to zero
+    bands[1, 1, 2] = np.nan                    # a NaN left in the band with index 1 is no data too
+    l1_nodata = np.zeros((2, 3), dtype=np.uint8)
+    l1_nodata[:, 0] = 1
+    prod = xr.Dataset({'bands': (('wl', 'y', 'x'), bands), 'l1_nodata': (('y', 'x'), l1_nodata)},
+                      coords={'wl': [490, 560, 665], 'y': [0, 1], 'x': [0, 1, 2]},
+                      attrs={'constellation_id': 'S2'})
+    masking = Masking(prod=prod, tile_size=1024)
+    masking.nodata_mask()
+    np.testing.assert_array_equal(masking.flags & 1, [[1, 0, 0], [1, 0, 1]])
+    # without l1_nodata (bands read by a driver, NaN kept): NaN only
+    masking = Masking(prod=prod.drop_vars('l1_nodata'), tile_size=1024)
+    masking.nodata_mask()
+    np.testing.assert_array_equal(masking.flags & 1, [[0, 0, 0], [0, 0, 1]])

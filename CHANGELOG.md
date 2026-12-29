@@ -114,6 +114,13 @@ Dates are given for tagged releases only.
   and GRSdriver >= 2.0.4 (no EOReader, sertit, fiona). The processing code of 3.1.1 is kept.
 
 ### Fixed
+- No-data flag (bit 0) of the pixels without L1C data, e.g. outside the swath of a partial copy of an acquisition
+  (an edge of the datatake processed apart, with the grid of the whole tile): `grs.product.Product` set the NaN
+  bands of the driver to zero before the masking, so the flag (NaN or > 1e3 in the band with index 1) never fired
+  and `flag_nodata` was 0. `Product` now keeps the L1C no-data in `l1_nodata` (NaN in the band with index 1)
+  before setting the bands to zero, the nodata step of `grs.mask` flags it, and it is dropped after the masking,
+  like `surfwater`. 28PEV 2026-11-24 (partial copy T130643): `flag_nodata` 0.838 instead of 0, against 0.021 for
+  the complete copy (T115222); these pixels had no water and no valid Rrs anyway.
 - Negative Rrs flag (`neg_rrs`) moved from bit 18 to bit 23 and set with a bitwise OR: bit 18 is also the Landsat
   `l1_snow` bit, and the addition carried into bit 19 (`l1_clear`) for a snow pixel with a negative Rrs. Readers of
   the `neg_rrs` bit of earlier products: bit 18 (the names are in the `flag_names` attribute of `flags`).
